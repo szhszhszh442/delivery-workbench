@@ -51,7 +51,7 @@ class TaskService {
         this.json = json;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<Summary> list(String login, long projectId, Paging paging, Filters filters) {
         directory.projectAccess(directory.user(login), projectId);
         var items = tasks.list(projectId, filters, paging.pageSize(), paging.offset()).stream()
@@ -314,6 +314,7 @@ class TaskService {
             if (hasExecutionRole(row, access) && isNonterminal(row.status())) {
                 actions.add("MANAGE_BLOCKERS");
                 actions.add("EDIT_EXECUTION_NOTES");
+                actions.add("EDIT_CHECKLIST");
             }
             if ("READY".equals(row.status()) && access.canWork()) {
                 if (row.assigneeMemberId() == null && !Objects.equals(row.reviewerMemberId(), access.memberId())) {
@@ -451,7 +452,7 @@ class TaskService {
         }
     }
 
-    private boolean hasExecutionRole(Row task, ProjectAccess access) {
+    boolean hasExecutionRole(Row task, ProjectAccess access) {
         return access.owner() || isCurrentExecutor(task, access);
     }
 

@@ -8,6 +8,7 @@ import { taskStatusNames, type Task } from '@/api/tasks'
 import { emptyScope, memberName, scopePayload } from '@/features/tasks/presentation'
 import { taskKeys } from '@/features/tasks/queryKeys'
 import TaskStatusBadge from '@/features/tasks/TaskStatusBadge.vue'
+import TaskChecklist from '@/features/tasks/TaskChecklist.vue'
 import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
 import Disclosure from '@/shared/ui/Disclosure.vue'
@@ -80,6 +81,9 @@ const childForm = ref<HTMLFormElement>()
 const handoverOpen = ref(false)
 const openBlockers = ref<number>()
 const notesDirty = ref(false)
+const checklistOpen = ref(false)
+const checklistDirty = ref(false)
+const checklistProgress = ref<string>()
 const submissionDirty = ref(false)
 const discussionDirty = ref(false)
 
@@ -92,7 +96,7 @@ const refreshing = computed(() => task.isFetching.value || (tab.value === 'submi
 const hasSubmissions = computed(() => selected.value && (selected.value.submissionCount > 0
   || ['IN_PROGRESS', 'IN_REVIEW', 'DONE', 'CANCELLED'].includes(selected.value.status)))
 const dutyDirty = computed(() => Boolean(selected.value && dutyBase.value !== undefined))
-const dirty = computed(() => notesDirty.value || submissionDirty.value || discussionDirty.value
+const dirty = computed(() => notesDirty.value || checklistDirty.value || submissionDirty.value || discussionDirty.value
   || editBase.value !== undefined || creating.value || dutyDirty.value)
 watch(dirty, (value) => emit('draftChange', props.taskId, value), { immediate: true })
 onUnmounted(() => emit('draftChange', props.taskId, false))
@@ -130,6 +134,11 @@ watch(() => props.shareUrl, () => {
 function refreshDetail() {
   if (tab.value === 'submissions' && submissionPanel.value) submissionPanel.value.refresh()
   else void task.refetch()
+}
+
+function checkChecklistAccess() {
+  void task.refetch()
+  emit('checkAccess')
 }
 
 function focusBlocker(id?: string) {
@@ -398,6 +407,13 @@ function createChild(current: Task) {
                 <button type="button" :disabled="busy" @click="creating = false">收起</button>
               </div>
             </form>
+          </Disclosure>
+
+          <Disclosure v-model:open="checklistOpen" title="执行清单" :meta="checklistProgress">
+            <TaskChecklist :query-key="taskKeys.checklist(userId, project.id, taskId)" :path="`${taskPath}/checklist`"
+              :open="checklistOpen" :can-edit="selected.allowedActions.includes('EDIT_CHECKLIST')"
+              :disabled="busy || stale" @progress="checklistProgress = $event" @draft-change="checklistDirty = $event"
+              @session-expired="emit('sessionExpired')" @check-access="checkChecklistAccess" />
           </Disclosure>
 
           <Disclosure title="执行记录">

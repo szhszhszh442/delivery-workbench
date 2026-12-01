@@ -3,6 +3,7 @@ package io.projectforjob.businessapi.notification;
 import static java.time.ZoneOffset.UTC;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import io.projectforjob.businessapi.api.ApiFailure;
@@ -24,7 +25,7 @@ class NotificationService {
         this.directory = directory;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<Notice> list(String login, boolean unreadOnly, Paging paging) {
         var actor = directory.user(login);
         var items = notifications.list(actor, unreadOnly, paging.pageSize(), paging.offset()).stream()

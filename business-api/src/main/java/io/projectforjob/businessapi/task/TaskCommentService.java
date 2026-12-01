@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
@@ -40,7 +41,7 @@ class TaskCommentService {
         this.json = json;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<Comment> list(String login, long projectId, long taskId, Paging paging) {
         directory.projectAccess(directory.user(login), projectId);
         tasks.find(projectId, taskId);
@@ -55,7 +56,7 @@ class TaskCommentService {
         return find(projectId, commentId).view();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<RevisionSummary> history(String login, long projectId, long commentId, Paging paging) {
         directory.projectAccess(directory.user(login), projectId);
         find(projectId, commentId);

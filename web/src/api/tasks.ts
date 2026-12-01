@@ -4,7 +4,7 @@ import type { Page } from './directory'
 export type TaskStatus = 'DRAFT' | 'READY' | 'IN_PROGRESS' | 'IN_REVIEW' | 'DONE' | 'CANCELLED'
 export type TaskAction = 'EDIT_SCOPE' | 'READY' | 'ASSIGN' | 'CLAIM' | 'START'
   | 'SUBMIT' | 'APPROVE' | 'RETURN' | 'WITHDRAW' | 'EDIT_DOCUMENT_REFERENCES' | 'ADD_CHILD' | 'EDIT_RELATIONS' | 'MANAGE_BLOCKERS'
-  | 'CANCEL' | 'REOPEN' | 'RESTORE' | 'EXCLUDE_FROM_PARENT' | 'EDIT_EXECUTION_NOTES'
+  | 'CANCEL' | 'REOPEN' | 'RESTORE' | 'EXCLUDE_FROM_PARENT' | 'EDIT_EXECUTION_NOTES' | 'EDIT_CHECKLIST'
 
 export interface Entry {
   key: string

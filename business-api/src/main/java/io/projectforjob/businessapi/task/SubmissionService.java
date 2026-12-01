@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -59,7 +60,7 @@ class SubmissionService {
         this.json = json;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<Summary> list(String login, long projectId, long taskId, Paging paging) {
         directory.projectAccess(directory.user(login), projectId);
         tasks.find(projectId, taskId);

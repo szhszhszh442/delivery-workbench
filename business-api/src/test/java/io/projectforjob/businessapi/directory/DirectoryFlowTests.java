@@ -75,6 +75,9 @@ class DirectoryFlowTests {
     @Autowired
     PauseProjectLock projectLock;
 
+    @Autowired
+    PausePageRead pageRead;
+
     private final List<String> testUsers = new ArrayList<>();
 
     @AfterEach
@@ -145,6 +148,10 @@ class DirectoryFlowTests {
                     """, userId);
             jdbc.update("""
                     DELETE b FROM task_blocker b JOIN project p ON p.id = b.project_id
+                    JOIN workspace w ON w.id = p.workspace_id WHERE w.created_by_user_id = ?
+                    """, userId);
+            jdbc.update("""
+                    DELETE c FROM task_checklist_item c JOIN project p ON p.id = c.project_id
                     JOIN workspace w ON w.id = p.workspace_id WHERE w.created_by_user_id = ?
                     """, userId);
             jdbc.update("""
@@ -716,6 +723,101 @@ class DirectoryFlowTests {
     }
 
     @Test
+    void checklistChangesRespectItemVersionsAndTaskAccess() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount(); var observer = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var observerId = addProjectMember(owner, project.workspacePath(), project.projectPath(), observer, "OBSERVER");
+            var active = startReviewTask(project, owner, executor);
+            var taskPath = project.projectPath() + "/tasks/" + active.get("id").asString();
+            var path = taskPath + "/checklist";
+            assertThat(data(observer.get(path), 200).get("items").size()).isZero();
+            assertThat(active.get("allowedActions").valueStream().map(JsonNode::asString)).contains("EDIT_CHECKLIST");
+            assertThat(data(observer.get(taskPath), 200).get("allowedActions").valueStream().map(JsonNode::asString))
+                    .doesNotContain("EDIT_CHECKLIST");
+            var add = json.createObjectNode().put("text", "核对邀请链接");
+            assertError(observer.post(path, add, key()), 403, "FORBIDDEN");
+            assertError(owner.post(path, json.createObjectNode().put("text", "  "), key()), 400, "INVALID_REQUEST");
+            var addKey = key();
+            var firstItem = data(executor.post(path, add, addKey), 201);
+            var replay = executor.post(path, add, addKey);
+            assertThat(data(replay, 201)).isEqualTo(firstItem);
+            assertThat(replay.body().get("replayed").asBoolean()).isTrue();
+            var secondItem = data(owner.post(path, json.createObjectNode().put("text", "收集反馈"), key()), 201);
+            assertThat(data(observer.get(path), 200).get("items").valueStream().toList())
+                    .containsExactly(firstItem, secondItem);
+            var itemPath = path + "/" + firstItem.get("id").asString();
+            var sibling = data(owner.post(project.projectPath() + "/tasks", json.createObjectNode().put("title", "另一项任务"), key()), 201);
+            var misplaced = project.projectPath() + "/tasks/" + sibling.get("id").asString() + "/checklist/"
+                    + firstItem.get("id").asString();
+            assertError(owner.write("PATCH", misplaced, versionBody(1).put("checked", true), key()), 404, "NOT_FOUND");
+            var foreign = data(owner.post(project.workspacePath() + "/projects", json.createObjectNode()
+                    .put("name", "另一项目").put("goal", "验证清单归属"), key()), 201);
+            assertError(owner.get("/projects/" + foreign.get("id").asString() + "/tasks/"
+                    + active.get("id").asString() + "/checklist"), 404, "NOT_FOUND");
+            assertError(executor.write("PATCH", itemPath, versionBody(1).put("checked", "true"), key()), 400, "INVALID_REQUEST");
+
+            var edit = owner.commandRequest("PATCH", itemPath, versionBody(1).put("text", "核对过期链接"), key());
+            var complete = executor.commandRequest("PATCH", itemPath, versionBody(1).put("checked", true), key());
+            var results = race(() -> owner.send(edit), () -> executor.send(complete));
+            assertThat(results.stream().map(Response::status)).containsExactlyInAnyOrder(200, 409);
+            var failed = results.stream().filter(result -> result.status() == 409).findFirst().orElseThrow();
+            assertError(failed, 409, "VERSION_CONFLICT");
+            assertThat(failed.body().at("/error/details/currentVersion").asInt()).isEqualTo(2);
+            assertError(owner.write("DELETE", itemPath, versionBody(1), key()), 409, "VERSION_CONFLICT");
+
+            var checked = data(executor.write("PATCH", itemPath, versionBody(2).put("checked", true), key()), 200);
+            var unchecked = data(executor.write("PATCH", itemPath,
+                    versionBody(taskVersion(checked)).put("checked", false), key()), 200);
+            assertThat(checked.get("checked").asBoolean()).isTrue();
+            assertThat(unchecked.get("checked").asBoolean()).isFalse();
+            assertThat(taskVersion(unchecked)).isEqualTo(taskVersion(checked) + 1);
+            var deleteKey = key();
+            var secondPath = path + "/" + secondItem.get("id").asString();
+            data(owner.write("DELETE", secondPath, versionBody(1), deleteKey), 200);
+            assertThat(owner.write("DELETE", secondPath, versionBody(1), deleteKey).body().get("replayed").asBoolean()).isTrue();
+            assertError(owner.write("DELETE", secondPath, versionBody(1), key()), 404, "NOT_FOUND");
+            assertThat(taskVersion(data(owner.get(taskPath), 200))).isEqualTo(taskVersion(active));
+
+            var pending = data(executor.post(taskPath + "/submissions",
+                    submissionInput(taskVersion(active), "带有未勾选清单项的成果"), key()), 201);
+            var duringReview = data(executor.write("PATCH", itemPath,
+                    versionBody(taskVersion(unchecked)).put("text", "审阅期间补充自查内容"), key()), 200);
+            var submissionPath = taskPath + "/submissions/" + pending.at("/submission/id").asString();
+            data(owner.post(submissionPath + "/approve", versionBody(taskVersion(pending.get("task"))), key()), 200);
+            assertError(owner.post(path, add, key()), 409, "STATE_CONFLICT");
+            data(owner.post(project.projectPath() + "/tasks/" + sibling.get("id").asString() + "/cancel",
+                    versionBody(taskVersion(sibling)).put("reason", "结束验证"), key()), 200);
+            data(owner.post(project.projectPath() + "/archive", versionBody(taskVersion(data(owner.get(project.projectPath()), 200)))
+                    .put("reason", "结束交付"), key()), 200);
+            assertThat(data(observer.get(path), 200).get("items").get(0)).isEqualTo(duringReview);
+            assertError(owner.write("DELETE", itemPath, versionBody(taskVersion(duringReview)), key()), 409, "STATE_CONFLICT");
+            data(owner.post(project.projectPath() + "/members/" + observerId + "/remove",
+                    versionBody(1).put("reason", "收回读取资格").put("mode", "REVOKE_NOW"), key()), 200);
+            assertError(observer.get(path), 404, "NOT_FOUND");
+        }
+    }
+
+    @Test
+    void concurrentAdditionsCannotOverfillChecklist() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var active = startReviewTask(project, owner, executor);
+            var taskId = active.get("id").asString();
+            var path = project.projectPath() + "/tasks/" + taskId + "/checklist";
+            for (int i = 0; i < 99; i++) {
+                jdbc.update("INSERT INTO task_checklist_item (project_id, task_id, item_text) VALUES (?, ?, ?)",
+                        project.projectId(), Long.parseLong(taskId), "已有条目 " + i);
+            }
+            var first = owner.commandRequest("POST", path, json.createObjectNode().put("text", "负责人补充"), key());
+            var second = executor.commandRequest("POST", path, json.createObjectNode().put("text", "执行者补充"), key());
+            var results = race(() -> owner.send(first), () -> executor.send(second));
+            assertThat(results.stream().map(Response::status)).containsExactlyInAnyOrder(201, 422);
+            assertError(results.stream().filter(result -> result.status() == 422).findFirst().orElseThrow(), 422, "PRECONDITION_FAILED");
+            assertThat(data(owner.get(path), 200).get("items").size()).isEqualTo(100);
+        }
+    }
+
+    @Test
     void concurrentOwnerDeparturesKeepOneEffectiveOwner() throws Exception {
         try (var owner = createAccount(); var coOwner = createAccount()) {
             var space = data(owner.post("/workspaces", json.createObjectNode().put("name", "负责人并发验证"), key()), 201);
@@ -1205,6 +1307,125 @@ class DirectoryFlowTests {
             assertThat(replayed.get("total").asInt()).isEqualTo(1);
             assertThat(replayed.at("/items/0/id")).isEqualTo(read.get("id"));
             assertThat(replayed.at("/items/0/readAt")).isEqualTo(read.get("readAt"));
+        }
+    }
+
+    @Test
+    void concurrentNotificationWorkersClaimDifferentDeliveriesInTheSameProject() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            completeReview(owner, executor, project);
+            var first = latestDelivery(project.projectId());
+            completeReview(owner, executor, project);
+            var second = latestDelivery(project.projectId());
+            makeDeliveryDue(first);
+            makeDeliveryDue(second);
+
+            var delivered = runWithFirstProjectLock(project.projectId(), notificationWorker::deliverNext,
+                    notificationWorker::deliverNext);
+            assertThat(delivered).containsExactly(true, true);
+            assertThat(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM notification_delivery
+                    WHERE id IN (?, ?) AND status = 'DONE' AND attempts = 1 AND lease_until IS NULL
+                    """, Integer.class, first, second)).isEqualTo(2);
+            var inbox = data(executor.get("/me/notifications?unreadOnly=true"), 200);
+            assertThat(inbox.get("total").asInt()).isEqualTo(2);
+            assertThat(inbox.get("items").valueStream().map(notice -> notice.get("taskId").asString())).doesNotHaveDuplicates();
+        }
+    }
+
+    @Test
+    void taskListAndTotalShareASnapshotWhenATaskMovesToAnotherColumn() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var task = startReviewTask(project, owner, executor);
+            var path = project.projectPath() + "/tasks?status=IN_PROGRESS";
+            var cancel = owner.commandRequest("POST", taskPath(project, task) + "/cancel",
+                    versionBody(taskVersion(task)).put("reason", "停止交付"), key());
+
+            var page = data(readPageAcrossWrite("TaskMapper.list", () -> owner.get(path), () -> owner.send(cancel)), 200);
+            assertThat(page.at("/items/0/id")).isEqualTo(task.get("id"));
+            assertThat(page.get("total").asInt()).isEqualTo(1);
+            var refreshed = data(owner.get(path), 200);
+            assertThat(refreshed.get("items")).isEmpty();
+            assertThat(refreshed.get("total").asInt()).isZero();
+        }
+    }
+
+    @Test
+    void unreadNotificationsAndTotalShareASnapshotWhenAnotherWindowMarksRead() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            completeReview(owner, executor, project);
+            makeDeliveryDue(latestDelivery(project.projectId()));
+            assertThat(notificationWorker.deliverNext()).isTrue();
+            var path = "/me/notifications?unreadOnly=true";
+            var noticeId = data(executor.get(path), 200).at("/items/0/id").asString();
+            var markRead = executor.commandRequest("PUT", "/me/notifications/" + noticeId + "/read",
+                    json.createObjectNode(), null);
+
+            var page = data(readPageAcrossWrite("NotificationMapper.list", () -> executor.get(path),
+                    () -> executor.send(markRead)), 200);
+            assertThat(page.at("/items/0/id").asString()).isEqualTo(noticeId);
+            assertThat(page.get("total").asInt()).isEqualTo(1);
+            var refreshed = data(executor.get(path), 200);
+            assertThat(refreshed.get("items")).isEmpty();
+            assertThat(refreshed.get("total").asInt()).isZero();
+        }
+    }
+
+    @Test
+    void workspacePageAndTotalShareASnapshotWhenAnotherWindowCreatesASpace() throws Exception {
+        try (var owner = createAccount()) {
+            var path = "/workspaces";
+            var initial = data(owner.post(path, json.createObjectNode().put("name", "原工作空间"), key()), 201);
+            var create = owner.commandRequest("POST", path, json.createObjectNode().put("name", "新工作空间"), key());
+
+            var page = data(readPageAcrossWrite("DirectoryMapper.workspaces", () -> owner.get(path),
+                    () -> owner.send(create)), 200);
+            assertThat(page.at("/items/0/id")).isEqualTo(initial.get("id"));
+            assertThat(page.get("total").asInt()).isEqualTo(1);
+            var refreshed = data(owner.get(path), 200);
+            assertThat(refreshed.get("items").size()).isEqualTo(2);
+            assertThat(refreshed.get("total").asInt()).isEqualTo(2);
+        }
+    }
+
+    @Test
+    void documentHistoryAndTotalShareASnapshotWhenAnotherWindowSavesARevision() throws Exception {
+        try (var owner = createAccount(); var editor = createAccount()) {
+            var project = reviewProject(owner, editor);
+            var documents = project.projectPath() + "/documents";
+            var document = createRequirement(owner, documents);
+            var path = documents + "/" + document.get("id").asString() + "/revisions";
+            var append = editor.commandRequest("POST", path, documentEdit(document, "并发发布需求修订"), key());
+
+            var page = data(readPageAcrossWrite("DocumentMapper.history", () -> owner.get(path),
+                    () -> editor.send(append)), 200);
+            assertThat(page.at("/items/0/id")).isEqualTo(document.at("/currentRevision/id"));
+            assertThat(page.get("total").asInt()).isEqualTo(1);
+            var refreshed = data(owner.get(path), 200);
+            assertThat(refreshed.get("items").size()).isEqualTo(2);
+            assertThat(refreshed.get("total").asInt()).isEqualTo(2);
+        }
+    }
+
+    private Response readPageAcrossWrite(String statement, Callable<Response> read, Callable<Response> write)
+            throws Exception {
+        var paused = new PageRead(statement, new CountDownLatch(1), new CountDownLatch(1));
+        pageRead.paused = paused;
+        try (var clients = Executors.newVirtualThreadPerTaskExecutor()) {
+            var result = clients.submit(read);
+            try {
+                assertThat(paused.read().await(5, TimeUnit.SECONDS)).isTrue();
+                var written = write.call();
+                assertThat(written.status()).as("body: %s", written.body()).isIn(200, 201);
+            } finally {
+                paused.resume().countDown();
+            }
+            return result.get(5, TimeUnit.SECONDS);
+        } finally {
+            pageRead.paused = null;
         }
     }
 
@@ -2128,7 +2349,7 @@ class DirectoryFlowTests {
         }
     }
 
-    private List<Response> runWithFirstProjectLock(long projectId, Callable<Response> first, Callable<Response> second)
+    private <T> List<T> runWithFirstProjectLock(long projectId, Callable<T> first, Callable<T> second)
             throws Exception {
         var order = new LockOrder(projectId);
         projectLock.order = order;
@@ -2314,6 +2535,34 @@ class DirectoryFlowTests {
         PauseProjectLock pauseProjectLock() {
             return new PauseProjectLock();
         }
+
+        @Bean
+        PausePageRead pausePageRead() {
+            return new PausePageRead();
+        }
+    }
+
+    @Intercepts(@Signature(type = Executor.class, method = "query",
+            args = {MappedStatement.class, Object.class, RowBounds.class, ResultHandler.class}))
+    static class PausePageRead implements Interceptor {
+        volatile PageRead paused;
+
+        @Override
+        public Object intercept(Invocation invocation) throws Throwable {
+            var current = paused;
+            var result = invocation.proceed();
+            var statement = (MappedStatement) invocation.getArgs()[0];
+            if (current != null && statement.getId().endsWith("." + current.statement())) {
+                current.read().countDown();
+                if (!current.resume().await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Test did not resume the page read");
+                }
+            }
+            return result;
+        }
+    }
+
+    private record PageRead(String statement, CountDownLatch read, CountDownLatch resume) {
     }
 
     @Intercepts(@Signature(type = Executor.class, method = "query",

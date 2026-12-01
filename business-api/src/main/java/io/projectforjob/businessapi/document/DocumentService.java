@@ -48,7 +48,7 @@ public class DocumentService {
         this.json = json;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<Summary> list(String login, long projectId, String kind, String query, Paging paging) {
         directory.projectAccess(directory.user(login), projectId);
         var items = documents.list(projectId, kind, query, paging.pageSize(), paging.offset()).stream()
@@ -62,7 +62,7 @@ public class DocumentService {
         return detail(find(projectId, documentId));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<RevisionSummary> history(String login, long projectId, long documentId, Paging paging) {
         directory.projectAccess(directory.user(login), projectId);
         find(projectId, documentId);

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
@@ -37,7 +38,7 @@ public class DirectoryService {
         this.json = json;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<Workspace> workspaces(String login, Paging paging) {
         var actor = user(login);
         return paging.result(directory.workspaces(actor, paging.pageSize(), paging.offset()).stream()
@@ -54,7 +55,7 @@ public class DirectoryService {
         });
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<WorkspaceMember> workspaceMembers(String login, long workspaceId, Paging paging) {
         workspace(user(login), workspaceId);
         return paging.result(directory.workspaceMembers(workspaceId, paging.pageSize(), paging.offset()).stream()
@@ -84,7 +85,7 @@ public class DirectoryService {
                 });
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<Project> projects(String login, long workspaceId, Paging paging) {
         var actor = user(login);
         workspace(actor, workspaceId);
@@ -145,7 +146,7 @@ public class DirectoryService {
                 });
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Page<ProjectMember> projectMembers(String login, long projectId, Paging paging) {
         project(user(login), projectId);
         return paging.result(directory.projectMembers(projectId, paging.pageSize(), paging.offset()).stream()
