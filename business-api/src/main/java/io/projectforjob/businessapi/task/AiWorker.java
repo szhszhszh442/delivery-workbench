@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.UUID;
 
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -58,7 +59,14 @@ class AiWorker {
                 result = AiClient.Result.failure("OUTCOME_UNKNOWN", "OUTCOME_UNKNOWN", "尚未取得草案服务的结果，可以重新生成");
             }
             var returned = result;
-            transaction.executeWithoutResult(status -> complete(candidate, returned));
+            try {
+                transaction.executeWithoutResult(status -> complete(candidate, returned));
+            } catch (PessimisticLockingFailureException busy) {
+                if (!request.generation().deadlineAt().isAfter(AiGenerationService.now())) {
+                    throw busy;
+                }
+                transaction.executeWithoutResult(status -> complete(candidate, returned));
+            }
             return true;
         }
         return false;

@@ -17,6 +17,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -263,6 +264,43 @@ class AiFlowTests {
         assertThat(expired.draftId()).isNull();
         verify(client).enabled();
         verifyNoMoreInteractions(client);
+    }
+
+    @Test
+    void savesTheSameModelResponseAfterTemporaryProjectLockContention() {
+        configureClient(Duration.ofSeconds(30));
+        var queued = enqueue();
+        long project = fixture.project();
+        var locked = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var holder = Executors.newSingleThreadExecutor()) {
+            when(client.generate(any(), any())).thenAnswer(call -> {
+                holder.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                    jdbc.queryForObject("SELECT id FROM project WHERE id = ? FOR UPDATE", Long.class, project);
+                    locked.countDown();
+                    try {
+                        // Hold beyond one three-second InnoDB wait and release during a retry.
+                        release.await(4_500, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(interrupted);
+                    }
+                }));
+                assertThat(locked.await(5, TimeUnit.SECONDS)).isTrue();
+                return success(call.getArgument(0));
+            });
+            try {
+                assertThat(worker.runNext()).isTrue();
+            } finally {
+                release.countDown();
+            }
+        }
+        verify(client).generate(any(), any());
+        var saved = generations.get(fixture.ownerLogin(), project, id(queued.generationId()));
+        assertThat(saved.status()).isEqualTo("SUCCEEDED");
+        assertThat(saved.attemptId()).isEqualTo(queued.attemptId());
+        assertThat(saved.draftId()).isNotBlank();
+        assertThat(count("ai_draft")).isEqualTo(1);
     }
 
     @Test
