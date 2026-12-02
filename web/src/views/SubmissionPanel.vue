@@ -36,8 +36,8 @@ interface GateViolation {
 
 const props = defineProps<{ projectId: string; task: Task; taskPath: string; members: ProjectMember[];
   preferredSubmissionId?: string }>()
-const emit = defineEmits<{ updated: [task?: Task]; sessionExpired: []; openTask: [id: string]; openBlocker: [id: string];
-  selectSubmission: [id: string]; draftChange: [dirty: boolean] }>()
+const emit = defineEmits<{ updated: [task?: Task]; sessionExpired: []; checkAccess: []; openTask: [id: string];
+  openBlocker: [id: string]; selectSubmission: [id: string]; draftChange: [dirty: boolean] }>()
 const command = createCommandSender()
 const path = `${props.taskPath}/submissions`
 const history = ref<SubmissionSummary[]>([])
@@ -102,6 +102,7 @@ function handleFailure(failure: unknown) {
     conflict.value = failure instanceof ApiError
       && (failure.code === 'SUBMISSION_STALE' || failure.code === 'VERSION_CONFLICT' || failure.code === 'STATE_CONFLICT')
     error.value = describeApiError(failure, '连接中断，可用相同内容重试原操作')
+    if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) emit('checkAccess')
   }
 }
 

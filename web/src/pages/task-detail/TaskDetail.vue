@@ -136,7 +136,7 @@ function refreshDetail() {
   else void task.refetch()
 }
 
-function checkChecklistAccess() {
+function checkTaskAccess() {
   void task.refetch()
   emit('checkAccess')
 }
@@ -413,7 +413,7 @@ function createChild(current: Task) {
             <TaskChecklist :query-key="taskKeys.checklist(userId, project.id, taskId)" :path="`${taskPath}/checklist`"
               :open="checklistOpen" :can-edit="selected.allowedActions.includes('EDIT_CHECKLIST')"
               :disabled="busy || stale" @progress="checklistProgress = $event" @draft-change="checklistDirty = $event"
-              @session-expired="emit('sessionExpired')" @check-access="checkChecklistAccess" />
+              @session-expired="emit('sessionExpired')" @check-access="checkTaskAccess" />
           </Disclosure>
 
           <Disclosure title="执行记录">
@@ -472,7 +472,7 @@ function createChild(current: Task) {
         <SubmissionPanel v-if="hasSubmissions" ref="submissionPanel" :project-id="project.id" :task="selected" :task-path="taskPath"
           :members="members" :preferred-submission-id="submissionId"
           @draft-change="submissionDirty = $event" @select-submission="emit('locate', 'submissions', $event)"
-          @session-expired="emit('sessionExpired')" @updated="changed()"
+          @session-expired="emit('sessionExpired')" @check-access="checkTaskAccess" @updated="changed()"
           @open-task="emit('openTask', $event)" @open-blocker="showBlocker" />
         <p v-else>暂无成果记录。</p>
       </TabsContent>
