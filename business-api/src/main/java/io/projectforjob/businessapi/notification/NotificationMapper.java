@@ -17,11 +17,12 @@ interface NotificationMapper {
             JOIN workspace_member wm ON wm.id = pm.workspace_member_id AND wm.status = 'ACTIVE'
             JOIN app_user u ON u.id = wm.user_id AND u.status = 'ACTIVE'
             """;
+    // The composite recipient foreign key guarantees that the member belongs to the notification's project.
     String INBOX = """
             FROM notification n
-            JOIN project_member pm ON pm.id = n.recipient_member_id AND pm.project_id = n.project_id
-                AND pm.status = 'ACTIVE'
+            JOIN project_member pm ON pm.id = n.recipient_member_id AND pm.status = 'ACTIVE'
             """ + RECIPIENT;
+    String INBOX_FILTER = "WHERE u.id = #{userId} AND (NOT #{unreadOnly} OR n.read_at IS NULL)";
     String COLUMNS = """
             SELECT n.id, p.workspace_id, n.project_id, p.name AS project_name, t.id AS task_id,
                 t.title AS task_title, n.kind, n.created_at, n.read_at
@@ -32,13 +33,18 @@ interface NotificationMapper {
             LEFT JOIN task t ON e.entity_type = 'TASK' AND t.project_id = n.project_id AND t.id = e.entity_id
             """;
 
-    @Select(COLUMNS + INBOX + CONTEXT + """
-            WHERE u.id = #{userId} AND (NOT #{unreadOnly} OR n.read_at IS NULL)
-            ORDER BY n.id DESC LIMIT #{limit} OFFSET #{offset}
-            """)
+    @Select(COLUMNS + """
+            FROM (
+                SELECT n.id
+            """ + INBOX + INBOX_FILTER + """
+
+                ORDER BY n.id DESC LIMIT #{limit} OFFSET #{offset}
+            ) matched
+            JOIN notification n ON n.id = matched.id
+            """ + CONTEXT + "ORDER BY matched.id DESC")
     List<Row> list(long userId, boolean unreadOnly, int limit, long offset);
 
-    @Select("SELECT COUNT(*) " + INBOX + "WHERE u.id = #{userId} AND (NOT #{unreadOnly} OR n.read_at IS NULL)")
+    @Select("SELECT COUNT(*) " + INBOX + INBOX_FILTER)
     long count(long userId, boolean unreadOnly);
 
     @Select(COLUMNS + INBOX + CONTEXT + "WHERE n.id = #{id} AND u.id = #{userId}")
