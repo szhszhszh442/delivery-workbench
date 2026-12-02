@@ -850,7 +850,7 @@ class DirectoryFlowTests {
     }
 
     @Test
-    void revocationAndApprovalRespectTheSameProjectLock() throws Exception {
+    void revocationPreventsAnApprovalThatAlreadyReadProjectAccess() throws Exception {
         try (var owner = createAccount(); var executor = createAccount(); var reviewer = createAccount()) {
             var project = reviewProject(owner, executor);
             var reviewerId = addProjectMember(owner, project.workspacePath(), project.projectPath(), reviewer, "CONTRIBUTOR");
@@ -866,16 +866,16 @@ class DirectoryFlowTests {
                     versionBody(taskVersion(pending.get("task"))), approveKey);
             var remove = owner.commandRequest("POST", project.projectPath() + "/members/" + reviewerId + "/remove",
                     versionBody(1).put("reason", "撤回对项目的访问").put("mode", "REVOKE_NOW"), key());
-            var result = race(() -> reviewer.send(approve), () -> owner.send(remove));
-            data(result.get(1), 200);
+            // The confirmation reaches the project lock only after its first access check succeeded.
+            var result = runWithFirstProjectLock(project.projectId(), () -> owner.send(remove), () -> reviewer.send(approve));
+            data(result.getFirst(), 200);
+            assertError(result.getLast(), 404, "NOT_FOUND");
             var finalSubmission = data(owner.get(submissionPath), 200);
-            if (result.get(0).status() == 200) {
-                assertThat(finalSubmission.get("decision").get("reviewerMemberId").asString()).isEqualTo(reviewerId);
-            } else {
-                assertError(result.get(0), 404, "NOT_FOUND");
-                assertThat(finalSubmission.get("status").asString()).isEqualTo("PENDING");
-                assertThat(finalSubmission.get("decision").isNull()).isTrue();
-            }
+            assertThat(finalSubmission.get("status").asString()).isEqualTo("PENDING");
+            assertThat(finalSubmission.get("decision").isNull()).isTrue();
+            assertThat(countForProject("submission_decision", project.projectId())).isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM command_receipt WHERE idempotency_key = ?",
+                    Integer.class, approveKey)).isZero();
             assertError(reviewer.get(submissionPath), 404, "NOT_FOUND");
             assertError(reviewer.get("/commands/" + approveKey), 404, "NOT_FOUND");
         }
