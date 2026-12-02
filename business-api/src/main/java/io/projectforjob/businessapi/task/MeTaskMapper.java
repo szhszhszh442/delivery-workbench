@@ -10,16 +10,22 @@ import io.projectforjob.businessapi.task.TaskData.DutyRow;
 @Mapper
 interface MeTaskMapper {
 
+    // Cover the duty match without scanning every task under each accessible project.
     String DUTY_FILTER = """
             FROM app_user u
             JOIN workspace_member wm ON wm.user_id = u.id AND wm.status = 'ACTIVE'
             JOIN project_member pm ON pm.workspace_member_id = wm.id AND pm.workspace_id = wm.workspace_id
                 AND pm.status = 'ACTIVE' AND pm.role IN ('OWNER','CONTRIBUTOR')
             JOIN project p ON p.id = pm.project_id AND p.workspace_id = wm.workspace_id AND p.status = 'ACTIVE'
-            JOIN task t ON t.project_id = pm.project_id
             <choose>
-                <when test="reviewer">AND t.reviewer_member_id = pm.id</when>
-                <otherwise>AND t.assignee_member_id = pm.id</otherwise>
+                <when test="reviewer">
+                    JOIN task t USE INDEX (idx_task_reviewer_status)
+                      ON t.project_id = pm.project_id AND t.reviewer_member_id = pm.id
+                </when>
+                <otherwise>
+                    JOIN task t USE INDEX (idx_task_assignee_status)
+                      ON t.project_id = pm.project_id AND t.assignee_member_id = pm.id
+                </otherwise>
             </choose>
             WHERE u.id = #{userId} AND u.status = 'ACTIVE'
             <if test="status != null">AND t.status = #{status}</if>

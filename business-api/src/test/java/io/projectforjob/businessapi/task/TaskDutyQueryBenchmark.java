@@ -3,6 +3,7 @@ package io.projectforjob.businessapi.task;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -42,26 +43,34 @@ class TaskDutyQueryBenchmark {
             seedProject(workspace, index == 3 ? unrelatedReviewer : reviewer, executor, index);
         }
 
-        var first = parameters(reviewer, 0);
-        var deep = parameters(reviewer, DEEP_OFFSET);
+        var first = parameters(reviewer, true, 0);
+        var deep = parameters(reviewer, true, DEEP_OFFSET);
+        var assigned = parameters(executor, false, 0);
+        var assignedAll = new HashMap<>(assigned);
+        assignedAll.remove("status");
         long count = mybatis.<Number>selectOne(MAPPER + "count", first).longValue();
         List<Object> firstItems = mybatis.selectList(MAPPER + "list", first);
         List<Object> deepItems = mybatis.selectList(MAPPER + "list", deep);
         assertThat(count).isEqualTo(6_000);
         assertThat(firstItems).hasSize(PAGE_SIZE).doesNotContainAnyElementsOf(deepItems);
         assertThat(deepItems).hasSize(PAGE_SIZE);
+        assertThat(mybatis.<Number>selectOne(MAPPER + "count", assigned).longValue()).isEqualTo(8_000);
+        assertThat(mybatis.<Number>selectOne(MAPPER + "count", assignedAll).longValue()).isEqualTo(40_000);
+        assertThat(mybatis.<Object>selectList(MAPPER + "list", assignedAll)).hasSize(PAGE_SIZE);
 
         System.out.println("DUTY BENCHMARK 4 projects, 2 workspaces, 40000 tasks, 8000 pending, 6000 visible");
         explain("first", MAPPER + "list", first);
         explain("deep", MAPPER + "list", deep);
         explain("count", MAPPER + "count", first);
+        explain("assigned", MAPPER + "list", assigned);
+        explain("assigned_all_count", MAPPER + "count", assignedAll);
         sample("first", () -> mybatis.selectList(MAPPER + "list", first));
         sample("deep", () -> mybatis.selectList(MAPPER + "list", deep));
         sample("count", () -> mybatis.selectOne(MAPPER + "count", first));
     }
 
-    private Map<String, Object> parameters(long userId, long offset) {
-        return Map.of("userId", userId, "reviewer", true, "status", "IN_REVIEW",
+    private Map<String, Object> parameters(long userId, boolean reviewer, long offset) {
+        return Map.of("userId", userId, "reviewer", reviewer, "status", "IN_REVIEW",
                 "limit", PAGE_SIZE, "offset", offset);
     }
 
