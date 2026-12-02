@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
+import javax.sql.DataSource;
+
 import org.apache.ibatis.executor.Executor;
 import org.apache.ibatis.mapping.MappedStatement;
 import org.apache.ibatis.plugin.Interceptor;
@@ -59,6 +61,9 @@ class DirectoryFlowTests {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    DataSource dataSource;
 
     @Autowired
     PasswordEncoder passwords;
@@ -871,6 +876,54 @@ class DirectoryFlowTests {
             }
             assertError(reviewer.get(submissionPath), 404, "NOT_FOUND");
             assertError(reviewer.get("/commands/" + approveKey), 404, "NOT_FOUND");
+        }
+    }
+
+    @Test
+    void busyProjectReturnsBeforeTheClientDeadlineAndTheSameDecisionCanRetry() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var task = startReviewTask(project, owner, executor);
+            var taskPath = taskPath(project, task);
+            var submissions = taskPath + "/submissions";
+            var pending = data(executor.post(submissions, submissionInput(taskVersion(task), "完整材料"), key()), 201);
+            var submissionPath = submissions + "/" + pending.at("/submission/id").asString();
+            var approvePath = submissionPath + "/approve";
+            int version = taskVersion(pending.get("task"));
+            var body = versionBody(version);
+            var approveKey = key();
+            long projectId = project.projectId();
+            int receipts = countForProject("command_receipt", projectId);
+            int events = countForProject("activity_event", projectId);
+            int deliveries = countForProject("notification_delivery", projectId);
+
+            try (var blocker = dataSource.getConnection();
+                    var lock = blocker.prepareStatement("SELECT id FROM project WHERE id = ? FOR UPDATE")) {
+                blocker.setAutoCommit(false);
+                lock.setLong(1, projectId);
+                try (var rows = lock.executeQuery()) {
+                    assertThat(rows.next()).isTrue();
+                }
+                assertError(owner.post(approvePath, body, approveKey), 503, "WRITE_BUSY");
+                blocker.rollback();
+            }
+
+            assertThat(data(owner.get(submissionPath), 200).get("status").asString()).isEqualTo("PENDING");
+            assertThat(taskVersion(data(owner.get(taskPath), 200))).isEqualTo(version);
+            assertError(owner.get("/commands/" + approveKey), 404, "NOT_FOUND");
+            assertThat(countForProject("command_receipt", projectId)).isEqualTo(receipts);
+            assertThat(countForProject("activity_event", projectId)).isEqualTo(events);
+            assertThat(countForProject("notification_delivery", projectId)).isEqualTo(deliveries);
+
+            var approved = data(owner.post(approvePath, body, approveKey), 200);
+            assertThat(approved.at("/task/status").asString()).isEqualTo("DONE");
+            var replay = owner.post(approvePath, body, approveKey);
+            assertThat(data(replay, 200)).isEqualTo(approved);
+            assertThat(replay.body().get("replayed").asBoolean()).isTrue();
+            assertThat(countForProject("submission_decision", projectId)).isEqualTo(1);
+            assertThat(countForProject("command_receipt", projectId)).isEqualTo(receipts + 1);
+            assertThat(countForProject("activity_event", projectId)).isEqualTo(events + 1);
+            assertThat(countForProject("notification_delivery", projectId)).isEqualTo(deliveries + 1);
         }
     }
 

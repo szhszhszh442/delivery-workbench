@@ -14,7 +14,8 @@ spring:
     hikari:
       data-source-properties:
         connectionTimeZone: UTC
-      connection-init-sql: "SET time_zone = '+00:00'"
+      # Bound a blocked InnoDB row lock below the workbench's eight-second request timeout.
+      connection-init-sql: "SET SESSION time_zone = '+00:00', innodb_lock_wait_timeout = 3"
       transaction-isolation: TRANSACTION_READ_COMMITTED
 
 server:
