@@ -12,6 +12,7 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
     hikari:
+      connection-timeout: 2000
       data-source-properties:
         connectionTimeZone: UTC
       # Bound a blocked InnoDB row lock below the workbench's eight-second request timeout.

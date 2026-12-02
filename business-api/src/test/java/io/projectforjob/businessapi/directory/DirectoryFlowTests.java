@@ -10,6 +10,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -46,6 +47,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import com.zaxxer.hikari.HikariDataSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -924,6 +926,42 @@ class DirectoryFlowTests {
             assertThat(countForProject("command_receipt", projectId)).isEqualTo(receipts + 1);
             assertThat(countForProject("activity_event", projectId)).isEqualTo(events + 1);
             assertThat(countForProject("notification_delivery", projectId)).isEqualTo(deliveries + 1);
+        }
+    }
+
+    @Test
+    void exhaustedConnectionsReturnRetryableErrorsAndKeepTheSession() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var task = startReviewTask(project, owner, executor);
+            var taskPath = taskPath(project, task);
+            var submissions = taskPath + "/submissions";
+            var pending = data(executor.post(submissions, submissionInput(taskVersion(task), "完整材料"), key()), 201);
+            var submissionPath = submissions + "/" + pending.at("/submission/id").asString();
+            var approveKey = key();
+            var approve = owner.commandRequest("POST", submissionPath + "/approve",
+                    versionBody(taskVersion(pending.get("task"))), approveKey);
+            var pool = dataSource.unwrap(HikariDataSource.class);
+            var borrowed = new ArrayList<Connection>();
+            try {
+                for (int index = 0; index < pool.getMaximumPoolSize(); index++) {
+                    borrowed.add(pool.getConnection());
+                }
+                var busy = race(() -> owner.send(approve), () -> executor.get(taskPath));
+                for (var response : busy) {
+                    assertError(response, 503, "SERVICE_BUSY");
+                    assertThat(response.body().get("requestId").asString()).isNotBlank();
+                }
+            } finally {
+                for (var connection : borrowed) {
+                    connection.close();
+                }
+            }
+
+            assertThat(data(executor.get(taskPath), 200).get("status").asString()).isEqualTo("IN_REVIEW");
+            assertError(owner.get("/commands/" + approveKey), 404, "NOT_FOUND");
+            assertThat(data(owner.send(approve), 200).at("/task/status").asString()).isEqualTo("DONE");
+            assertThat(countForProject("submission_decision", project.projectId())).isEqualTo(1);
         }
     }
 
