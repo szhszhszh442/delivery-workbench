@@ -73,7 +73,9 @@ class AiWorker {
     }
 
     private AttemptRequest claim(Candidate candidate) {
-        directory.lockProjectForBackground(candidate.projectId());
+        if (!directory.tryLockProjectForBackground(candidate.projectId())) {
+            return null;
+        }
         var generation = rows.generation(candidate.projectId(), candidate.generationId());
         if (!matches(generation, candidate) || !generation.active()) {
             return null;

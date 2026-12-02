@@ -136,10 +136,17 @@ interface AiMapper {
 
     @Select("""
             SELECT a.project_id, a.generation_id, a.id AS attempt_id
-            FROM ai_attempt a JOIN ai_generation g ON g.project_id = a.project_id AND g.id = a.generation_id
-                AND g.current_attempt_id = a.id
-            WHERE a.status = 'PENDING' OR (a.status = 'RUNNING' AND a.deadline_at <= CURRENT_TIMESTAMP(3))
-            ORDER BY a.id LIMIT 20
+            FROM ai_attempt a JOIN (
+                SELECT MIN(queued.id) AS attempt_id
+                FROM ai_attempt queued
+                JOIN ai_generation g ON g.project_id = queued.project_id AND g.id = queued.generation_id
+                    AND g.current_attempt_id = queued.id
+                WHERE queued.status = 'PENDING'
+                   OR (queued.status = 'RUNNING' AND queued.deadline_at <= CURRENT_TIMESTAMP(3))
+                GROUP BY queued.project_id
+                ORDER BY attempt_id LIMIT 20
+            ) project_heads ON project_heads.attempt_id = a.id
+            ORDER BY a.id
             """)
     List<Candidate> candidates();
 

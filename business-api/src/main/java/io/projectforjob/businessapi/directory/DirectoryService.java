@@ -215,6 +215,12 @@ public class DirectoryService {
         lockProjectRows(workspaceId, projectId);
     }
 
+    public boolean tryLockProjectForBackground(long projectId) {
+        var workspaceId = directory.projectWorkspaceId(projectId);
+        return workspaceId != null && directory.tryShareWorkspace(workspaceId) != null
+                && directory.tryLockProject(projectId) != null;
+    }
+
     public boolean canTakeTaskRole(long projectId, long memberId) {
         var member = directory.projectMember(projectId, memberId);
         return member != null && member.effective() && !"OBSERVER".equals(member.role());

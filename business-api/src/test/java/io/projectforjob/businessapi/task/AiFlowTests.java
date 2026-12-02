@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -301,6 +302,50 @@ class AiFlowTests {
         assertThat(saved.attemptId()).isEqualTo(queued.attemptId());
         assertThat(saved.draftId()).isNotBlank();
         assertThat(count("ai_draft")).isEqualTo(1);
+    }
+
+    @Test
+    void dispatchesAnotherProjectWhenTheOldestProjectIsLockedAndFillsTheBatch() {
+        configureClient(Duration.ofSeconds(30));
+        when(client.generate(any(), any())).thenAnswer(call -> success(call.getArgument(0)));
+        var oldest = enqueue();
+        for (int index = 0; index < 20; index++) {
+            generations.create(fixture.ownerLogin(), fixture.project(), "queued-" + index, "", fixture.sources());
+        }
+
+        long otherProject = insert("""
+                INSERT INTO project(workspace_id,name,goal,status,created_by_user_id)
+                VALUES (?, '并行项目', '', 'ACTIVE', ?)
+                """, fixture.workspace(), fixture.ownerUser());
+        long workspaceMember = jdbc.queryForObject("SELECT workspace_member_id FROM project_member WHERE id = ?",
+                Long.class, fixture.owner());
+        long otherOwner = insert("""
+                INSERT INTO project_member(workspace_id,project_id,workspace_member_id,role,status)
+                VALUES (?, ?, ?, 'OWNER', 'ACTIVE')
+                """, fixture.workspace(), otherProject, workspaceMember);
+        long document = insert("""
+                INSERT INTO document(project_id,kind,title,created_by_member_id)
+                VALUES (?, 'REQUIREMENT', '团队邀请', ?)
+                """, otherProject, otherOwner);
+        long revision = revision(otherProject, document, otherOwner, 1, ORIGINAL);
+        var other = generations.create(fixture.ownerLogin(), otherProject, "other-project", "",
+                List.of(new SourceSelection("DOCUMENT", document, revision)));
+        long otherGeneration = id(other.data().path("generationId").asString());
+
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            jdbc.queryForObject("SELECT id FROM project WHERE id = ? FOR UPDATE", Long.class, fixture.project());
+            assertThat(worker.runNext()).isTrue();
+            assertThat(generations.get(fixture.ownerLogin(), otherProject, otherGeneration).status()).isEqualTo("SUCCEEDED");
+            assertThat(generations.get(fixture.ownerLogin(), fixture.project(), id(oldest.generationId())).status())
+                    .isEqualTo("PENDING");
+        });
+        verify(client).generate(any(), any());
+
+        assertThat(worker.runNext()).isTrue();
+        assertThat(generations.get(fixture.ownerLogin(), fixture.project(), id(oldest.generationId())).status())
+                .isEqualTo("SUCCEEDED");
+        assertThat(count("ai_draft")).isEqualTo(1);
+        verify(client, times(2)).generate(any(), any());
     }
 
     @Test

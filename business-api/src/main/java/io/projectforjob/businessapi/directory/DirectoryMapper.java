@@ -78,6 +78,14 @@ interface DirectoryMapper {
     @Options(flushCache = Options.FlushCachePolicy.TRUE)
     Long lockProject(long projectId);
 
+    @Select("SELECT id FROM workspace WHERE id = #{workspaceId} FOR SHARE SKIP LOCKED")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE)
+    Long tryShareWorkspace(long workspaceId);
+
+    @Select("SELECT id FROM project WHERE id = #{projectId} FOR UPDATE SKIP LOCKED")
+    @Options(flushCache = Options.FlushCachePolicy.TRUE)
+    Long tryLockProject(long projectId);
+
     @Insert("INSERT INTO workspace (name, created_by_user_id) VALUES (#{name}, #{userId})")
     @Options(useGeneratedKeys = true, keyProperty = "key.id")
     void createWorkspace(String name, long userId, InsertId key);
