@@ -10,6 +10,7 @@ const unreadOnly = ref(false)
 const busy = ref(false)
 const error = ref('')
 const refreshButton = ref<HTMLButtonElement>()
+let accessRevision = 0
 
 const kindLabels: Record<string, string> = {
   SUBMISSION_CREATED: '有成果待确认',
@@ -40,11 +41,33 @@ async function run(operation: () => Promise<void>) {
   }
 }
 
-async function load(next = 1) {
+async function load(next = 1): Promise<void> {
+  const revision = accessRevision
   const result = await getNotifications(next, unreadOnly.value)
   const lastPage = Math.max(1, Math.ceil(result.total / result.pageSize))
-  page.value = next > lastPage ? await getNotifications(lastPage, unreadOnly.value) : result
+  const updated = next > lastPage ? await getNotifications(lastPage, unreadOnly.value) : result
+  if (revision !== accessRevision) return load(next)
+  page.value = updated
 }
+
+function removeNotices(matches: (item: InboxNotification) => boolean) {
+  const current = page.value
+  if (!current) return false
+  const remaining = current.items.filter(item => !matches(item))
+  const removed = current.items.length - remaining.length
+  if (removed === 0) return false
+  current.items = remaining
+  current.total -= removed
+  return true
+}
+
+function projectUnavailable(projectId: string) {
+  accessRevision++
+  removeNotices(item => item.projectId === projectId)
+  void run(() => load(page.value?.page))
+}
+
+defineExpose({ projectUnavailable })
 
 async function markRead(item: InboxNotification, trigger: EventTarget | null) {
   const hadFocus = document.activeElement === trigger
@@ -55,13 +78,8 @@ async function markRead(item: InboxNotification, trigger: EventTarget | null) {
       item.readAt = state.readAt
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 404) {
-        const current = page.value
-        if (current) {
-          current.items = current.items.filter(candidate => candidate.id !== item.id)
-          current.total -= 1
-          removed = true
-        }
-        await load(current?.page)
+        removed = removeNotices(candidate => candidate.id === item.id)
+        await load(page.value?.page)
       }
       throw failure
     }

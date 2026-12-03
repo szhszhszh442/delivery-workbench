@@ -40,6 +40,7 @@ const workspaceStorageKey = `workbench:workspace:${props.user.id}`
 const project = ref<Project>()
 const workspaceMembers = ref<WorkspaceMember[]>([])
 const projectMembers = ref<ProjectMember[]>([])
+const notificationInbox = ref<InstanceType<typeof NotificationInbox>>()
 const aiDraftsOpen = ref(false)
 const canOpenAiDrafts = computed(() => {
   const current = project.value
@@ -216,6 +217,7 @@ async function loadProject(id = projectId.value) {
       void cache.cancelQueries(projectQueries)
       cache.removeQueries(projectQueries)
       void cache.invalidateQueries({ queryKey: taskKeys.duties(props.user.id) })
+      notificationInbox.value?.projectUnavailable(id)
     }
     projectError.value = describeApiError(failure)
   } finally {
@@ -409,7 +411,7 @@ function addProjectMember(projectId: string) {
     <TaskDutyQueue v-if="route.name === 'work-review' || route.name === 'work-execution'" :key="route.name"
       :responsibility="route.name === 'work-review' ? 'REVIEWER' : 'ASSIGNEE'" :user-id="user.id" :selected-id="taskId"
       @open-task="openDutyTask" @session-expired="emit('sessionExpired')" />
-    <NotificationInbox v-else-if="route.name === 'notifications'" :disabled="busy"
+    <NotificationInbox v-else-if="route.name === 'notifications'" ref="notificationInbox" :disabled="busy"
       @open-task="openNotificationTask" @session-expired="emit('sessionExpired')" />
 
     <ProjectsDirectory v-else-if="route.name === 'projects'" :workspace="workspace" :projects="projects"
