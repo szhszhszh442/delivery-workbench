@@ -2086,6 +2086,29 @@ class DirectoryFlowTests {
     }
 
     @Test
+    void blockerOverviewAndTotalShareASnapshotWhenAnotherMemberResolvesABlocker() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var task = newReadyTask(owner, project.projectPath());
+            var blockers = taskPath(project, task) + "/blockers";
+            var added = data(owner.post(blockers, versionBody(taskVersion(task))
+                    .put("severity", "HARD").put("reason", "核对验收范围"), key()), 201);
+            var id = added.at("/blocker/id").asString();
+            var resolve = owner.commandRequest("POST", blockers + "/" + id + "/resolve",
+                    blockerResolution(taskVersion(added.get("task")), 1, "已确认范围"), key());
+            var overview = project.projectPath() + "/tasks/overview";
+
+            var page = data(readPageAcrossWrite("TaskMapper.overviewBlockers", () -> executor.get(overview),
+                    () -> owner.send(resolve)), 200);
+            assertThat(page.at("/openBlockers/items/0/id").asString()).isEqualTo(id);
+            assertThat(page.at("/openBlockers/total").asInt()).isEqualTo(1);
+            var refreshed = data(executor.get(overview), 200);
+            assertThat(refreshed.at("/openBlockers/items")).isEmpty();
+            assertThat(refreshed.at("/openBlockers/total").asInt()).isZero();
+        }
+    }
+
+    @Test
     void savesVersionedExecutionNotesWithoutChangingThePendingSubmission() throws Exception {
         try (var owner = createAccount(); var executor = createAccount(); var observer = createAccount();
                 var peer = createAccount()) {
