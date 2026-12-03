@@ -527,8 +527,9 @@ function addProjectMember(projectId: string) {
       </header>
       <div v-if="project" :key="project.id" class="project-content">
         <section v-if="route.name === 'project-overview'" class="panel">
-          <ProjectOverview :project-id="project.id" :user-id="user.id" @open-blockers="openProjectTask($event, 'blockers')"
-            @project-unavailable="loadProject()" @session-expired="emit('sessionExpired')" />
+          <ProjectOverview :project-id="project.id" :user-id="user.id" :checking-project="projectLoading"
+            @open-blockers="openProjectTask($event, 'blockers')" @check-project="loadProject()"
+            @session-expired="emit('sessionExpired')" />
           <ProjectStatusHistory :project-id="project.id" :version="project.version" :user-id="user.id"
             @check-access="loadProject()" @session-expired="emit('sessionExpired')" />
           <Disclosure v-if="project.currentRole === 'OWNER'" class="project-settings" title="项目设置">

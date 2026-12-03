@@ -9,8 +9,8 @@ import TaskStatusBadge from '@/features/tasks/TaskStatusBadge.vue'
 import { ApiError, describeApiError } from '@/shared/api/http'
 import Disclosure from '@/shared/ui/Disclosure.vue'
 
-const props = defineProps<{ projectId: string; userId: string }>()
-const emit = defineEmits<{ openBlockers: [taskId: string]; sessionExpired: []; projectUnavailable: [] }>()
+const props = defineProps<{ projectId: string; userId: string; checkingProject: boolean }>()
+const emit = defineEmits<{ openBlockers: [taskId: string]; sessionExpired: []; checkProject: [] }>()
 const route = useRoute()
 const router = useRouter()
 const requestedPage = computed(() => {
@@ -39,11 +39,16 @@ const segments = computed(() => taskStatuses.flatMap((status) => {
 watch(error, (failure) => {
   if (!(failure instanceof ApiError)) return
   if (failure.status === 401) emit('sessionExpired')
-  if (failure.status === 403 || failure.status === 404) emit('projectUnavailable')
+  if (failure.status === 403 || failure.status === 404) emit('checkProject')
 })
 watch(blockers, (page) => {
   if (page && page.page !== requestedPage.value) void changePage(page.page)
 })
+
+function refreshOverview() {
+  emit('checkProject')
+  void refetch()
+}
 
 function changePage(page: number) {
   return router.replace({
@@ -54,10 +59,11 @@ function changePage(page: number) {
 </script>
 
 <template>
-  <section class="overview" aria-labelledby="project-overview-title" :aria-busy="isFetching">
+  <section class="overview" aria-labelledby="project-overview-title" :aria-busy="isFetching || checkingProject">
     <div class="heading">
       <h2 id="project-overview-title">交付进度</h2>
-      <button type="button" data-variant="quiet" aria-label="刷新概览" title="刷新概览" :disabled="isFetching" @click="refetch()">
+      <button type="button" data-variant="quiet" aria-label="刷新概览" title="刷新概览"
+        :disabled="isFetching || checkingProject" @click="refreshOverview">
         <RefreshCw :size="16" aria-hidden="true" />
       </button>
     </div>
