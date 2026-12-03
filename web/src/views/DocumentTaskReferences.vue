@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { ApiError } from '@/shared/api/http'
+import { ApiError, describeApiError } from '@/shared/api/http'
 import type { Page } from '../api/directory'
 import { documentReferencePurposes, getDocumentTasks, type DocumentTaskReference, type RevisionSummary } from '../api/documents'
 import { taskStatusNames } from '../api/tasks'
 
 const props = defineProps<{ projectId: string; documentId: string; revisions: RevisionSummary[]; disabled: boolean }>()
-const emit = defineEmits<{ sessionExpired: []; openTask: [id: string]; openRevision: [id: string] }>()
+const emit = defineEmits<{ sessionExpired: []; checkAccess: []; openTask: [id: string]; openRevision: [id: string] }>()
 const page = ref<Page<DocumentTaskReference>>()
 const revisionId = ref('')
 const busy = ref(false)
@@ -25,7 +25,8 @@ async function load(next = 1) {
     if (failure instanceof ApiError && failure.status === 401) {
       emit('sessionExpired')
     } else {
-      error.value = failure instanceof ApiError ? failure.message : '暂时无法读取引用任务，请重试'
+      error.value = describeApiError(failure, '暂时无法读取引用任务，请重试')
+      if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) emit('checkAccess')
     }
   } finally {
     busy.value = false

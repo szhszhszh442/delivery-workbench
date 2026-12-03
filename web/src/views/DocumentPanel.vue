@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { ApiError, request } from '@/shared/api/http'
+import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
 import { list, type Project, type ProjectMember } from '../api/directory'
 import DocumentTaskReferences from './DocumentTaskReferences.vue'
@@ -10,7 +10,7 @@ import {
 } from '../api/documents'
 
 const props = defineProps<{ project: Project; members: ProjectMember[] }>()
-const emit = defineEmits<{ sessionExpired: []; openTask: [id: string] }>()
+const emit = defineEmits<{ sessionExpired: []; checkAccess: []; openTask: [id: string] }>()
 const path = documentsPath(props.project.id)
 const command = createCommandSender()
 const entries = ref<DocumentSummary[]>([])
@@ -33,7 +33,8 @@ function handle(failure: unknown) {
   if (failure instanceof ApiError && failure.status === 401) {
     emit('sessionExpired')
   } else {
-    error.value = failure instanceof ApiError ? failure.message : '连接中断，请重试'
+    error.value = describeApiError(failure, '连接中断，请重试')
+    if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) emit('checkAccess')
   }
 }
 
@@ -223,7 +224,8 @@ onMounted(() => run(load))
       </details>
       <DocumentTaskReferences :key="current.id" :project-id="project.id" :document-id="current.id"
         :revisions="revisions" :disabled="busy" @open-task="emit('openTask', $event)"
-        @open-revision="viewRevision($event, true)" @session-expired="emit('sessionExpired')" />
+        @open-revision="viewRevision($event, true)" @check-access="emit('checkAccess')"
+        @session-expired="emit('sessionExpired')" />
     </article>
   </section>
 </template>

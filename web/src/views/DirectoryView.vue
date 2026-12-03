@@ -529,7 +529,7 @@ function addProjectMember(projectId: string) {
           </ProjectTasks>
         </section>
         <DocumentPanel v-else-if="route.name === 'project-documents'" :project="project" :members="projectMembers"
-          @open-task="openProjectTask" @session-expired="emit('sessionExpired')" />
+          @open-task="openProjectTask" @check-access="loadProject()" @session-expired="emit('sessionExpired')" />
         <section v-else class="panel">
           <ul>
             <li v-for="member in projectMembers" :key="member.id">
