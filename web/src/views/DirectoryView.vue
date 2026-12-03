@@ -119,6 +119,7 @@ const projectLoading = ref(false)
 const projectError = ref('')
 const drafts = new Set<string>()
 const boardDraft = ref(false)
+const documentDraft = ref(false)
 const relatedTasks = ref<{ id: string; section?: string; submission?: string }[]>([])
 let workspaceRead = 0
 let projectRead = 0
@@ -205,6 +206,7 @@ function clearProjectAccess(id: string) {
   projectMemberId.value = ''
   drafts.clear()
   boardDraft.value = false
+  documentDraft.value = false
   resetProjectStatusForm()
   projects.value = projects.value.filter(item => item.id !== id)
   clearProjectQueries([id])
@@ -285,6 +287,12 @@ function confirmLeave(to: RouteLocationNormalized, from: RouteLocationNormalized
     return window.confirm(leavingDetail
       ? '看板和任务详情都有未保存的草稿。离开并放弃草稿？'
       : '有未保存的新建任务草稿。离开看板并放弃草稿？')
+  }
+  const leavingDocuments = from.name === 'project-documents' && (to.name !== 'project-documents' || !sameProject)
+  if (leavingDocuments && documentDraft.value) {
+    return window.confirm(leavingDetail
+      ? '文档和任务详情都有未保存的草稿。离开并放弃草稿？'
+      : '有未保存的文档草稿。离开文档页并放弃草稿？')
   }
   return !leavingDetail || window.confirm('有未保存的任务草稿。离开详情并放弃草稿？')
 }
@@ -630,7 +638,8 @@ function addProjectMember(projectId: string) {
           </ProjectTasks>
         </section>
         <DocumentPanel v-else-if="route.name === 'project-documents'" :project="project" :members="projectMembers"
-          @open-task="openProjectTask" @check-access="loadProject()" @session-expired="emit('sessionExpired')" />
+          @open-task="openProjectTask" @check-access="loadProject()" @session-expired="emit('sessionExpired')"
+          @draft-change="documentDraft = $event" />
         <section v-else class="panel">
           <ul>
             <li v-for="member in projectMembers" :key="member.id">

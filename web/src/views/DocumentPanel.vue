@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
 import { list, type Page, type Project, type ProjectMember } from '../api/directory'
@@ -10,7 +10,7 @@ import {
 } from '../api/documents'
 
 const props = defineProps<{ project: Project; members: ProjectMember[] }>()
-const emit = defineEmits<{ sessionExpired: []; checkAccess: []; openTask: [id: string] }>()
+const emit = defineEmits<{ sessionExpired: []; checkAccess: []; openTask: [id: string]; draftChange: [dirty: boolean] }>()
 const path = documentsPath(props.project.id)
 const command = createCommandSender()
 const directory = ref<Page<DocumentSummary>>()
@@ -30,6 +30,13 @@ const preview = ref<Revision>()
 const previewTitle = ref<HTMLElement>()
 const draft = ref<{ base?: ProjectDocument; kind: DocumentKind; title: string; contentMarkdown: string; changeNote: string }>()
 const newest = ref<ProjectDocument>()
+const draftDirty = computed(() => {
+  if (!draft.value) return false
+  const { base, kind, title, contentMarkdown, changeNote } = draft.value
+  if (changeNote.trim()) return true
+  if (!base) return Boolean(title.trim() || contentMarkdown.trim() || kind !== 'GENERAL')
+  return title.trim() !== base.title || contentMarkdown !== base.currentRevision.contentMarkdown
+})
 const busy = ref(false)
 const error = ref('')
 const conflict = ref(false)
@@ -220,6 +227,8 @@ function editorName(id: string) {
 }
 
 onMounted(() => run(loadDirectory))
+watch(draftDirty, (dirty) => emit('draftChange', dirty), { immediate: true })
+onUnmounted(() => emit('draftChange', false))
 </script>
 
 <template>
