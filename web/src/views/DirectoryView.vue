@@ -21,6 +21,7 @@ import ProjectOverview from './ProjectOverview.vue'
 import TaskDutyQueue from './TaskDutyQueue.vue'
 import type { InboxNotification } from '../api/notifications'
 import { taskStatusNames, type TaskDuty, type TaskStatus } from '../api/tasks'
+import ProjectStatusHistory from '@/features/projects/ProjectStatusHistory.vue'
 import {
   list, type Workspace, type Project, type WorkspaceMember, type ProjectMember, type WorkspaceRole, type ProjectRole,
 } from '../api/directory'
@@ -500,6 +501,8 @@ function addProjectMember(projectId: string) {
         <section v-if="route.name === 'project-overview'" class="panel">
           <ProjectOverview :project-id="project.id" :user-id="user.id" @open-blockers="openProjectTask($event, 'blockers')"
             @project-unavailable="loadProject()" @session-expired="emit('sessionExpired')" />
+          <ProjectStatusHistory :project-id="project.id" :version="project.version" :user-id="user.id"
+            @check-access="loadProject()" @session-expired="emit('sessionExpired')" />
           <Disclosure v-if="project.currentRole === 'OWNER'" class="project-settings" title="项目设置">
             <form @submit.prevent="changeProjectStatus(project)">
               <label>{{ project.status === 'ACTIVE' ? '归档原因' : '恢复项目原因' }}

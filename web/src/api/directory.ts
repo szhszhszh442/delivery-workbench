@@ -19,6 +19,14 @@ export interface Project {
   currentRole: ProjectRole
 }
 
+export interface ProjectStatusEntry {
+  id: string
+  eventType: 'PROJECT_ARCHIVED' | 'PROJECT_RESTORED'
+  reason: string
+  actorName: string | null
+  createdAt: string
+}
+
 export interface WorkspaceMember {
   id: string
   version: number
@@ -42,6 +50,10 @@ export interface Page<T> {
   page: number
   pageSize: number
   total: number
+}
+
+export function getProjectStatusHistory(projectId: string, page: number, signal?: AbortSignal) {
+  return request<Page<ProjectStatusEntry>>(`/projects/${projectId}/status-history?page=${page}`, { signal })
 }
 
 export async function list<T>(path: string): Promise<T[]> {

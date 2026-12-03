@@ -12,6 +12,7 @@ import io.projectforjob.businessapi.api.InsertId;
 import io.projectforjob.businessapi.directory.DirectoryData.OpenTask;
 import io.projectforjob.businessapi.directory.DirectoryData.ProjectMemberRow;
 import io.projectforjob.businessapi.directory.DirectoryData.ProjectRow;
+import io.projectforjob.businessapi.directory.DirectoryData.ProjectStatusRow;
 import io.projectforjob.businessapi.directory.DirectoryData.SpaceMemberRow;
 import io.projectforjob.businessapi.directory.DirectoryData.WorkspaceRow;
 
@@ -139,6 +140,21 @@ interface DirectoryMapper {
             ORDER BY id LIMIT 20
             """)
     List<OpenTask> openProjectTasks(long projectId);
+
+    String PROJECT_STATUS_HISTORY = """
+            FROM activity_event e
+            WHERE e.project_id = #{projectId} AND e.entity_type = 'PROJECT' AND e.entity_id = #{projectId}
+              AND e.event_type IN ('PROJECT_ARCHIVED', 'PROJECT_RESTORED')
+            """;
+
+    @Select("""
+            SELECT e.id, e.event_type, e.payload ->> '$.reason' AS reason,
+                (SELECT u.display_name FROM app_user u WHERE u.id = e.actor_user_id) AS actor_name, e.created_at
+            """ + PROJECT_STATUS_HISTORY + " ORDER BY e.id DESC LIMIT #{limit} OFFSET #{offset}")
+    List<ProjectStatusRow> projectStatusHistory(long projectId, int limit, long offset);
+
+    @Select("SELECT COUNT(*) " + PROJECT_STATUS_HISTORY)
+    long countProjectStatusHistory(long projectId);
 
     @Update("""
             UPDATE project SET status = #{target}, archived_at = CASE WHEN #{target} = 'ARCHIVED'

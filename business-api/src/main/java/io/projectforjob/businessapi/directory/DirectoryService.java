@@ -18,6 +18,8 @@ import io.projectforjob.businessapi.directory.DirectoryData.Project;
 import io.projectforjob.businessapi.directory.DirectoryData.ProjectMember;
 import io.projectforjob.businessapi.directory.DirectoryData.ProjectMemberRow;
 import io.projectforjob.businessapi.directory.DirectoryData.ProjectRow;
+import io.projectforjob.businessapi.directory.DirectoryData.ProjectStatusEntry;
+import io.projectforjob.businessapi.directory.DirectoryData.ProjectStatusRow;
 import io.projectforjob.businessapi.directory.DirectoryData.SpaceMemberRow;
 import io.projectforjob.businessapi.directory.DirectoryData.Workspace;
 import io.projectforjob.businessapi.directory.DirectoryData.WorkspaceMember;
@@ -109,6 +111,14 @@ public class DirectoryService {
     @Transactional(readOnly = true)
     public Project project(String login, long projectId) {
         return project(user(login), projectId).view();
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Page<ProjectStatusEntry> projectStatusHistory(String login, long projectId, Paging paging) {
+        project(user(login), projectId);
+        var items = directory.projectStatusHistory(projectId, paging.pageSize(), paging.offset()).stream()
+                .map(ProjectStatusRow::view).toList();
+        return paging.result(items, directory.countProjectStatusHistory(projectId));
     }
 
     Reply changeProjectStatus(String login, long projectId, String key, int version, String reason, boolean archive) {

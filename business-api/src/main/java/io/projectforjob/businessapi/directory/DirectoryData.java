@@ -33,6 +33,15 @@ final class DirectoryData {
     record OpenTask(long id, String title, String status) {
     }
 
+    record ProjectStatusRow(long id, String eventType, String reason, String actorName, LocalDateTime createdAt) {
+        ProjectStatusEntry view() {
+            return new ProjectStatusEntry(Long.toString(id), eventType, reason, actorName, createdAt.toInstant(ZoneOffset.UTC));
+        }
+    }
+
+    record ProjectStatusEntry(String id, String eventType, String reason, String actorName, Instant createdAt) {
+    }
+
     record SpaceMemberRow(long id, long userId, String loginName, String displayName, String accountStatus,
             String role, String status, int version) {
         WorkspaceMember view() {

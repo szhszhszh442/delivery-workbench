@@ -2369,8 +2369,10 @@ class DirectoryFlowTests {
     void archivesOnlyTerminalProjectsAndFreezesWritesUntilRestored() throws Exception {
         try (var owner = createAccount(); var executor = createAccount(); var observer = createAccount()) {
             var project = reviewProject(owner, executor);
-            addProjectMember(owner, project.workspacePath(), project.projectPath(), observer, "OBSERVER");
+            var observerId = addProjectMember(owner, project.workspacePath(), project.projectPath(), observer, "OBSERVER");
             var path = project.projectPath();
+            var statusHistory = path + "/status-history";
+            assertThat(data(observer.get(statusHistory), 200).at("/total").asInt()).isZero();
             var task = data(owner.post(path + "/tasks", draftInput("完成团队邀请"), key()), 201);
             var taskPath = taskPath(project, task);
             var archive = versionBody(taskVersion(data(owner.get(path), 200))).put("reason", "结束团队邀请交付");
@@ -2397,10 +2399,28 @@ class DirectoryFlowTests {
             assertThat(data(owner.get(taskPath), 200).at("/terminalReason").asString()).isEqualTo("本期取消");
             assertThat(activityForKey(archiveKey, "PROJECT_ARCHIVED").at("/reason")).isEqualTo(archive.get("reason"));
             assertThat(owner.post(path + "/archive", archive, archiveKey).body().get("replayed").asBoolean()).isTrue();
+            var archivedHistory = data(observer.get(statusHistory), 200);
+            assertThat(archivedHistory.at("/total").asInt()).isEqualTo(1);
+            assertThat(archivedHistory.at("/items/0/eventType").asString()).isEqualTo("PROJECT_ARCHIVED");
+            assertThat(archivedHistory.at("/items/0/reason")).isEqualTo(archive.get("reason"));
+            assertThat(archivedHistory.at("/items/0/actorName").asString()).isNotBlank();
+            assertThat(archivedHistory.at("/items/0/createdAt").asString()).isNotBlank();
             assertError(owner.post(path + "/restore", archive, key()), 409, "VERSION_CONFLICT");
             var restored = data(owner.post(path + "/restore", versionBody(taskVersion(archived)).put("reason", "重新开启"), key()), 200);
             assertThat(restored.at("/status").asString()).isEqualTo("ACTIVE");
             data(executor.post(path + "/tasks", draftInput("恢复后的任务"), key()), 201);
+
+            var newestStatus = data(executor.get(statusHistory + "?pageSize=1"), 200);
+            assertThat(newestStatus.at("/total").asInt()).isEqualTo(2);
+            assertThat(newestStatus.at("/items/0/eventType").asString()).isEqualTo("PROJECT_RESTORED");
+            assertThat(newestStatus.at("/items/0/reason").asString()).isEqualTo("重新开启");
+            var priorStatus = data(executor.get(statusHistory + "?pageSize=1&page=2"), 200);
+            assertThat(priorStatus.at("/items/0")).isEqualTo(archivedHistory.at("/items/0"));
+            var otherProject = reviewProject(owner, executor);
+            assertError(observer.get(otherProject.projectPath() + "/status-history"), 404, "NOT_FOUND");
+            data(owner.post(path + "/members/" + observerId + "/remove",
+                    versionBody(1).put("reason", "收回项目访问").put("mode", "REVOKE_NOW"), key()), 200);
+            assertError(observer.get(statusHistory), 404, "NOT_FOUND");
         }
     }
 

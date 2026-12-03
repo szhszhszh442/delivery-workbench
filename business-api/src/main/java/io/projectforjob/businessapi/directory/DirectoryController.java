@@ -90,6 +90,12 @@ class DirectoryController {
         return ApiResponse.success(directory.project(user.getName(), id(id)));
     }
 
+    @GetMapping("/projects/{id}/status-history")
+    ApiResponse<?> projectStatusHistory(Authentication user, @PathVariable String id,
+            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "10") int pageSize) {
+        return ApiResponse.success(directory.projectStatusHistory(user.getName(), id(id), new Paging(page, pageSize)));
+    }
+
     @GetMapping("/projects/{id}/members")
     ApiResponse<?> projectMembers(Authentication user, @PathVariable String id,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize) {
