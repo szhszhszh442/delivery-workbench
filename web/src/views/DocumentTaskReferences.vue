@@ -9,6 +9,7 @@ const props = defineProps<{ projectId: string; documentId: string; revisions: Re
 const emit = defineEmits<{ sessionExpired: []; checkAccess: []; openTask: [id: string]; openRevision: [id: string] }>()
 const page = ref<Page<DocumentTaskReference>>()
 const revisionId = ref('')
+const requestedPage = ref(1)
 const busy = ref(false)
 const error = ref('')
 
@@ -16,21 +17,32 @@ async function load(next = 1) {
   if (busy.value) return
   busy.value = true
   error.value = ''
+  requestedPage.value = next
   try {
     const result = await getDocumentTasks(props.projectId, props.documentId, next, revisionId.value)
     const lastPage = Math.max(1, Math.ceil(result.total / result.pageSize))
-    page.value = next > lastPage ? await getDocumentTasks(props.projectId, props.documentId, lastPage, revisionId.value) : result
+    requestedPage.value = Math.min(next, lastPage)
+    page.value = next > lastPage
+      ? await getDocumentTasks(props.projectId, props.documentId, requestedPage.value, revisionId.value) : result
   } catch (failure) {
-    page.value = undefined
     if (failure instanceof ApiError && failure.status === 401) {
+      page.value = undefined
       emit('sessionExpired')
     } else {
       error.value = describeApiError(failure, '暂时无法读取引用任务，请重试')
-      if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) emit('checkAccess')
+      if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) {
+        page.value = undefined
+        emit('checkAccess')
+      }
     }
   } finally {
     busy.value = false
   }
+}
+
+function changeRevision() {
+  page.value = undefined
+  return load()
 }
 
 onMounted(() => load())
@@ -41,14 +53,14 @@ onMounted(() => load())
     <h5 id="document-task-references-title">引用任务</h5>
     <div class="actions">
       <label>引用版本
-        <select v-model="revisionId" :disabled="busy" @change="load()">
+        <select v-model="revisionId" :disabled="busy" @change="changeRevision">
           <option value="">全部版本</option>
           <option v-for="revision in revisions" :key="revision.id" :value="revision.id">
             v{{ revision.revisionNo }} · {{ revision.title }}
           </option>
         </select>
       </label>
-      <button type="button" :disabled="busy" @click="load()">刷新引用任务</button>
+      <button type="button" :disabled="busy" @click="load(requestedPage)">刷新引用任务</button>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="page && !page.items.length">所选范围暂无任务引用。</p>
