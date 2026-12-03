@@ -22,6 +22,9 @@ const searchTitle = ref('')
 const searchKind = ref<DocumentKind | ''>('')
 const filters = ref({ title: '', kind: '' as DocumentKind | '' })
 const revisions = ref<RevisionSummary[]>([])
+const historyError = ref('')
+const historyLoading = ref(false)
+const historyRegion = ref<HTMLElement>()
 const current = ref<ProjectDocument>()
 const preview = ref<Revision>()
 const previewTitle = ref<HTMLElement>()
@@ -79,17 +82,48 @@ async function loadDirectory(page = requestedPage.value) {
   }
 }
 
-async function loadDocument(id: string) {
-  const [document, history] = await Promise.all([
-    request<ProjectDocument>(`${path}/${id}`),
-    list<RevisionSummary>(`${path}/${id}/revisions`),
-  ])
+function applyDocument(document: ProjectDocument) {
+  if (current.value?.id !== document.id) {
+    revisions.value = []
+    historyError.value = ''
+  }
   current.value = document
-  revisions.value = history
-  preview.value = document.currentRevision
+  const revision = document.currentRevision
+  preview.value = revision
+  if (!revisions.value.some((item) => item.id === revision.id)) {
+    revisions.value = [revision, ...revisions.value]
+  }
 }
 
-async function refresh(id = current.value?.id) {
+async function loadHistory(id: string) {
+  historyLoading.value = true
+  try {
+    revisions.value = await list<RevisionSummary>(`${path}/${id}/revisions`)
+    historyError.value = ''
+  } catch (failure) {
+    if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) revisions.value = []
+    handle(failure, historyError)
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+async function loadDocument(id: string) {
+  applyDocument(await request<ProjectDocument>(`${path}/${id}`))
+  await loadHistory(id)
+}
+
+async function retryHistory(event: MouseEvent) {
+  const id = current.value?.id
+  if (!id) return
+  const hadFocus = document.activeElement === event.currentTarget
+  await run(() => loadHistory(id), false)
+  await nextTick()
+  if (hadFocus && document.activeElement === document.body) historyRegion.value?.focus()
+}
+
+async function refresh() {
+  const id = current.value?.id
   await loadDirectory()
   if (id) await loadDocument(id)
 }
@@ -149,10 +183,9 @@ function save() {
       throw failure
     }
     cancel()
-    current.value = result
-    preview.value = result.currentRevision
-    revisions.value = []
-    await refresh(result.id)
+    applyDocument(result)
+    await loadDirectory()
+    await loadHistory(result.id)
   })
 }
 
@@ -265,15 +298,22 @@ onMounted(() => run(loadDirectory))
       <p>{{ editorName(preview.editorMemberId) }} · {{ new Date(preview.createdAt).toLocaleString() }}</p>
       <p v-if="preview.changeNote">{{ preview.changeNote }}</p>
       <pre>{{ preview.contentMarkdown }}</pre>
-      <details>
-        <summary>版本历史</summary>
-        <ul class="choices">
-          <li v-for="item in revisions" :key="item.id">
-            <button type="button" :disabled="busy" :aria-pressed="preview.id === item.id"
-              @click="viewRevision(item.id)">v{{ item.revisionNo }} · {{ item.title }}</button>
-          </li>
-        </ul>
-      </details>
+      <section ref="historyRegion" tabindex="-1" aria-label="文档版本历史">
+        <div v-if="historyError">
+          <p role="alert" class="error">{{ historyError }}</p>
+          <button type="button" :disabled="busy" @click="retryHistory">重试读取版本历史</button>
+        </div>
+        <p v-if="historyLoading" role="status">正在读取版本历史…</p>
+        <details>
+          <summary>版本历史</summary>
+          <ul class="choices" role="list">
+            <li v-for="item in revisions" :key="item.id">
+              <button type="button" :disabled="busy" :aria-pressed="preview.id === item.id"
+                @click="viewRevision(item.id)">v{{ item.revisionNo }} · {{ item.title }}</button>
+            </li>
+          </ul>
+        </details>
+      </section>
       <DocumentTaskReferences :key="current.id" :project-id="project.id" :document-id="current.id"
         :revisions="revisions" :disabled="busy" @open-task="emit('openTask', $event)"
         @open-revision="viewRevision($event, true)" @check-access="emit('checkAccess')"
