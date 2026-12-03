@@ -103,6 +103,9 @@ class DocumentReferenceQueryBenchmark {
 
     private void measurePage(Map<String, Object> parameters, long project, long document, Long revision, String label,
             long offset, String firstSuffix, String purpose) {
+        parameters.put("offset", offset);
+        var leadingTable = plan("EXPLAIN FORMAT=TRADITIONAL", "referencingTasks", parameters, "table");
+        assertThat(leadingTable).as("first outer input for %s", label).startsWith("<derived");
         var page = documents.referencingTasks(project, document, revision, 20, offset);
         assertThat(page).hasSize(20);
         assertThat(page.getFirst().taskTitle()).endsWith(firstSuffix);
@@ -112,7 +115,6 @@ class DocumentReferenceQueryBenchmark {
         if (revision != null) {
             assertThat(page).allSatisfy(row -> assertThat(row.documentRevisionId()).isEqualTo(revision));
         }
-        parameters.put("offset", offset);
         explain(label, "referencingTasks", parameters);
         measure(label, () -> documents.referencingTasks(project, document, revision, 20, offset), page);
     }
@@ -131,18 +133,21 @@ class DocumentReferenceQueryBenchmark {
     }
 
     private void explain(String label, String method, Map<String, Object> parameters) {
+        System.out.println("DOCUMENT REFERENCES PLAN " + label + "\n" + plan("EXPLAIN ANALYZE", method, parameters, null));
+    }
+
+    private String plan(String command, String method, Map<String, Object> parameters, String column) {
         var mapped = mybatis.getConfiguration().getMappedStatement(DocumentMapper.class.getName() + "." + method);
         var sql = mapped.getBoundSql(parameters);
-        var tree = jdbc.execute((ConnectionCallback<String>) connection -> {
-            try (var query = connection.prepareStatement("EXPLAIN ANALYZE " + sql.getSql())) {
+        return jdbc.execute((ConnectionCallback<String>) connection -> {
+            try (var query = connection.prepareStatement(command + " " + sql.getSql())) {
                 mybatis.getConfiguration().newParameterHandler(mapped, parameters, sql).setParameters(query);
                 try (var rows = query.executeQuery()) {
                     assertThat(rows.next()).isTrue();
-                    return rows.getString(1);
+                    return column == null ? rows.getString(1) : rows.getString(column);
                 }
             }
         });
-        System.out.println("DOCUMENT REFERENCES PLAN " + label + "\n" + tree);
     }
 
     private long insert(String sql, Object... args) {

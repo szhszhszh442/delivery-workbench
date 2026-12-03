@@ -61,9 +61,10 @@ interface DocumentMapper {
             """)
     boolean hasDocumentRevision(long projectId, long documentId, long revisionId);
 
+    // Start the outer joins with the paged IDs even when table statistics favor another order.
     @Select("""
             <script>
-            SELECT ref.id AS reference_id, t.id AS task_id, t.title AS task_title, t.status AS task_status,
+            SELECT STRAIGHT_JOIN ref.id AS reference_id, t.id AS task_id, t.title AS task_title, t.status AS task_status,
                    rev.id AS document_revision_id, rev.revision_no, rev.title AS revision_title, ref.purpose, ref.reason
             FROM (
                 SELECT ref.id
