@@ -23,8 +23,12 @@ const busy = ref(false)
 const error = ref('')
 const readError = ref('')
 const conflict = ref(false)
+let refreshQueued = false
 async function load() {
-  blockers.value = await request<Blocker[]>(`${props.path}/blockers`)
+  refreshQueued = false
+  const items = await request<Blocker[]>(`${props.path}/blockers`)
+  if (refreshQueued) return
+  blockers.value = items
   readError.value = ''
 }
 function checkAccess(failure: unknown) {
@@ -52,7 +56,10 @@ async function run(operation: () => Promise<void>, reading = false) {
         }
       }
     }
-  } finally { busy.value = false }
+  } finally {
+    busy.value = false
+    if (refreshQueued) void run(load, true)
+  }
 }
 async function retryRead(event: MouseEvent) {
   const hadFocus = document.activeElement === event.currentTarget
@@ -80,7 +87,10 @@ function resolve(blocker: Blocker) {
     emit('updated')
   })
 }
-watch(() => [props.task.id, props.task.version], () => { void run(load, true) }, { immediate: true })
+watch([() => props.task.id, () => props.task.version], () => {
+  if (busy.value) refreshQueued = true
+  else void run(load, true)
+}, { immediate: true })
 watch(blockers, (items) => { if (items) emit('count', items.filter((item) => item.status === 'OPEN').length) })
 </script>
 
