@@ -21,7 +21,7 @@ import io.projectforjob.businessapi.task.TaskData.SummaryRow;
 interface TaskMapper {
 
     String FILTERS = """
-            FROM task WHERE project_id = #{projectId}
+            WHERE project_id = #{projectId}
             <if test="filters.status != null">AND status = #{filters.status}</if>
             <if test="filters.assigneeMemberId != null">AND assignee_member_id = #{filters.assigneeMemberId}</if>
             <if test="filters.reviewerMemberId != null">AND reviewer_member_id = #{filters.reviewerMemberId}</if>
@@ -29,11 +29,28 @@ interface TaskMapper {
             <if test="filters.q != null">AND LOCATE(#{filters.q}, title) > 0</if>
             """;
 
-    @Select("<script>SELECT id, project_id, parent_task_id, title, status, creator_member_id, assignee_member_id, reviewer_member_id, version, parent_exclusion_reason "
-            + FILTERS + " ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}</script>")
+    @Select("""
+            <script>
+            SELECT t.id, t.project_id, t.parent_task_id, t.title, t.status, t.creator_member_id,
+                   t.assignee_member_id, t.reviewer_member_id, t.version, t.parent_exclusion_reason
+            FROM (
+                SELECT id FROM task
+                <if test="filters.status != null and filters.reviewerMemberId == null and filters.parentTaskId == null">
+                    <choose>
+                        <when test="filters.assigneeMemberId == null">USE INDEX (idx_task_status)</when>
+                        <when test="filters.q == null">USE INDEX (idx_task_assignee_status)</when>
+                    </choose>
+                </if>
+            """ + FILTERS + """
+                ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
+            ) matched
+            JOIN task t ON t.id = matched.id
+            ORDER BY matched.id DESC
+            </script>
+            """)
     List<SummaryRow> list(long projectId, Filters filters, int limit, long offset);
 
-    @Select("<script>SELECT COUNT(*) " + FILTERS + "</script>")
+    @Select("<script>SELECT COUNT(*) FROM task " + FILTERS + "</script>")
     long count(long projectId, Filters filters);
 
     @Select("SELECT status, COUNT(*) AS count FROM task WHERE project_id = #{projectId} GROUP BY status ORDER BY status")
