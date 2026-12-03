@@ -12,6 +12,18 @@ interface Blocker {
   version: number
 }
 
+interface AddBlocker {
+  expectedVersion: number
+  reason: string
+  severity: 'HARD'
+}
+
+interface ResolveBlocker {
+  expectedTaskVersion: number
+  expectedVersion: number
+  resolution: string
+}
+
 const props = defineProps<{ task: Task; path: string; disabled: boolean }>()
 const emit = defineEmits<{ updated: [task?: Task]; sessionExpired: []; checkAccess: []; count: [open: number] }>()
 const command = createCommandSender()
@@ -23,6 +35,8 @@ const busy = ref(false)
 const error = ref('')
 const readError = ref('')
 const conflict = ref(false)
+let pendingAdd: AddBlocker | undefined
+const pendingResolutions = ref<Record<string, ResolveBlocker>>({})
 let refreshQueued = false
 async function load() {
   refreshQueued = false
@@ -67,24 +81,54 @@ async function retryRead(event: MouseEvent) {
   await nextTick()
   if (hadFocus && !readError.value && document.activeElement === document.body) section.value?.focus()
 }
+function outcomeUnknown(failure: unknown) {
+  return !(failure instanceof ApiError) || failure.status >= 500 || failure.code === undefined
+}
 function add() {
   return run(async () => {
-    const { blocker } = await command<{ blocker: Blocker }>(`${props.path}/blockers`, {
-      expectedVersion: props.task.version, reason: reason.value.trim(), severity: 'HARD',
-    })
-    if (blockers.value) blockers.value = [blocker, ...blockers.value.filter(item => item.id !== blocker.id)]
+    const text = reason.value.trim()
+    const retry = pendingAdd?.reason === text ? pendingAdd : undefined
+    const body: AddBlocker = retry ?? { expectedVersion: props.task.version, reason: text, severity: 'HARD' }
+    try {
+      const { blocker } = await command<{ blocker: Blocker }>(`${props.path}/blockers`, body)
+      if (retry) refreshQueued = true
+      if (blockers.value && !blockers.value.some(item => item.id === blocker.id)) {
+        blockers.value = [blocker, ...blockers.value]
+      }
+    } catch (failure) {
+      pendingAdd = outcomeUnknown(failure) ? body : undefined
+      throw failure
+    }
+    pendingAdd = undefined
     reason.value = ''; conflict.value = false
     emit('updated')
   })
 }
 function resolve(blocker: Blocker) {
   return run(async () => {
-    const { blocker: updated } = await command<{ blocker: Blocker }>(`${props.path}/blockers/${blocker.id}/resolve`, {
-      expectedTaskVersion: props.task.version, expectedVersion: blocker.version, resolution: resolutions.value[blocker.id]?.trim(),
-    })
-    blockers.value = blockers.value?.map(item => item.id === updated.id ? updated : item)
+    const pending = pendingResolutions.value[blocker.id]
+    const text = blocker.status === 'RESOLVED' ? pending?.resolution : resolutions.value[blocker.id]?.trim()
+    if (!text) return
+    const retry = pending?.resolution === text ? pending : undefined
+    const body = retry ?? {
+      expectedTaskVersion: props.task.version, expectedVersion: blocker.version, resolution: text,
+    }
+    const row = document.getElementById(`blocker-${blocker.id}`)
+    const hadFocus = row?.contains(document.activeElement)
+    try {
+      const { blocker: updated } = await command<{ blocker: Blocker }>(`${props.path}/blockers/${blocker.id}/resolve`, body)
+      if (retry) refreshQueued = true
+      blockers.value = blockers.value?.map(item => item.id === updated.id && item.version < updated.version ? updated : item)
+    } catch (failure) {
+      if (outcomeUnknown(failure)) pendingResolutions.value[blocker.id] = body
+      else delete pendingResolutions.value[blocker.id]
+      throw failure
+    }
+    delete pendingResolutions.value[blocker.id]
     delete resolutions.value[blocker.id]; conflict.value = false
     emit('updated')
+    await nextTick()
+    if (hadFocus && document.activeElement === document.body) row?.focus()
   })
 }
 watch([() => props.task.id, () => props.task.version], () => {
@@ -114,6 +158,8 @@ watch(blockers, (items) => { if (items) emit('count', items.filter((item) => ite
           <label>解决说明 <input v-model="resolutions[blocker.id]" maxlength="500" required></label>
           <button :disabled="busy || disabled || !resolutions[blocker.id]?.trim()">解决阻碍</button>
         </form>
+        <button v-else-if="pendingResolutions[blocker.id] && task.allowedActions.includes('MANAGE_BLOCKERS')"
+          type="button" :disabled="busy || disabled" @click="resolve(blocker)">确认解决请求结果</button>
       </li>
     </ul>
     <form v-if="task.allowedActions.includes('MANAGE_BLOCKERS')" @submit.prevent="add">
