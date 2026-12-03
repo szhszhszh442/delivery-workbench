@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { ApiError, request } from '@/shared/api/http'
+import { computed, nextTick, ref, watch } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
+import { taskKeys } from '@/features/tasks/queryKeys'
+import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
 import type { ProjectMember, ProjectRole, WorkspaceMember, WorkspaceRole } from '../api/directory'
 import { taskStatusNames, type TaskStatus } from '../api/tasks'
@@ -13,11 +15,12 @@ interface Responsibilities {
 const props = defineProps<{
   scope: 'project' | 'workspace'
   scopeId: string
+  userId: string
   member: ProjectMember | WorkspaceMember
   manager: boolean
   self: boolean
 }>()
-const emit = defineEmits<{ changed: []; sessionExpired: []; focusTask: [id: string] }>()
+const emit = defineEmits<{ changed: []; sessionExpired: []; focusTask: [id: string]; checkAccess: [] }>()
 const roles = computed(() => props.scope === 'project'
   ? [{ id: 'OWNER', label: '项目负责人' }, { id: 'CONTRIBUTOR', label: '执行成员' }, { id: 'OBSERVER', label: '观察成员' }]
   : [{ id: 'ADMIN', label: '空间管理员' }, { id: 'MEMBER', label: '空间成员' }])
@@ -30,18 +33,55 @@ const busy = ref(false)
 const error = ref('')
 const stale = ref(false)
 const affectedProjects = ref<string[]>([])
-const duties = ref<Responsibilities>()
+const blockedRemoval = ref(false)
+const dutiesHeading = ref<HTMLElement>()
 const role = ref<ProjectRole | WorkspaceRole>(props.member.role)
 const roleReason = ref('')
 const removalReason = ref('')
 const mode = ref<'REQUIRE_CLEAR' | 'REVOKE_NOW'>('REQUIRE_CLEAR')
 const command = createCommandSender()
+const { data: dutyData, error: dutyError, isFetching: dutyLoading, dataUpdatedAt, refetch: readDuties } = useQuery(computed(() => {
+  const path = `${memberPath.value}/responsibilities`
+  return {
+    queryKey: [...taskKeys.project(props.userId, props.scopeId), 'member-responsibilities', props.scope, props.member.id],
+    enabled: open.value && canViewDuties.value,
+    queryFn: ({ signal }: { signal: AbortSignal }) => request<Responsibilities>(path, { signal }),
+  }
+}))
+const unreadableDuties = computed(() => dutyError.value instanceof ApiError && [401, 403, 404].includes(dutyError.value.status))
+const duties = computed(() => canViewDuties.value && !unreadableDuties.value ? dutyData.value : undefined)
+const working = computed(() => busy.value || dutyLoading.value)
 
-async function run(action: () => Promise<void>) {
-  if (busy.value) return
-  busy.value = true
+watch(dutyError, (failure) => {
+  if (!(failure instanceof ApiError)) return
+  if (failure.status === 401) emit('sessionExpired')
+  if (failure.status === 403 || failure.status === 404) emit('checkAccess')
+})
+
+watch(dataUpdatedAt, () => {
+  if (blockedRemoval.value && duties.value?.items.length === 0) {
+    error.value = ''
+    blockedRemoval.value = false
+  }
+})
+
+async function retryDuties(event: MouseEvent) {
+  const hadFocus = document.activeElement === event.currentTarget
+  const result = await readDuties()
+  await nextTick()
+  if (hadFocus && !result.isError && document.activeElement === document.body) dutiesHeading.value?.focus()
+}
+
+function clearActionFeedback() {
   error.value = ''
   affectedProjects.value = []
+  blockedRemoval.value = false
+}
+
+async function run(action: () => Promise<void>) {
+  if (working.value) return
+  busy.value = true
+  clearActionFeedback()
   try {
     await action()
   } catch (failure) {
@@ -51,7 +91,8 @@ async function run(action: () => Promise<void>) {
       stale.value = failure.code === 'VERSION_CONFLICT'
       const projects = failure.details?.projectIds
       affectedProjects.value = Array.isArray(projects) ? projects.filter((id) => typeof id === 'string') : []
-      error.value = failure.message
+      blockedRemoval.value = props.scope === 'project' && failure.details?.reason === 'OPEN_RESPONSIBILITIES'
+      error.value = describeApiError(failure)
     } else {
       error.value = '暂时无法连接后端，可以用相同输入重试'
     }
@@ -63,9 +104,7 @@ async function run(action: () => Promise<void>) {
 function inspect() {
   open.value = true
   role.value = props.member.role
-  if (canViewDuties.value) {
-    void run(async () => { duties.value = await request<Responsibilities>(memberPath.value + '/responsibilities') })
-  }
+  if (canViewDuties.value) clearActionFeedback()
 }
 
 function saveRole() {
@@ -95,14 +134,17 @@ function remove() {
   <div v-if="canChangeRole || canRemove || canViewDuties" class="access">
     <button v-if="!open" type="button" @click="inspect">{{ manager ? '管理成员' : '查看职责或离开' }}</button>
     <section v-else>
-      <button type="button" :disabled="busy" @click="open = false">收起</button>
+      <button type="button" :disabled="working" @click="open = false">收起</button>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <p v-if="affectedProjects.length">相关项目 ID {{ affectedProjects.join('、') }}</p>
-      <button v-if="stale" type="button" :disabled="busy" @click="emit('changed')">刷新成员资格</button>
-      <div v-if="duties">
-        <h4>未完成职责</h4>
-        <p v-if="!duties.items.length">没有未完成职责。</p>
-        <ul v-else>
+      <button v-if="stale" type="button" :disabled="working" @click="emit('changed')">刷新成员资格</button>
+      <div v-if="canViewDuties">
+        <h4 ref="dutiesHeading" tabindex="-1">未完成职责</h4>
+        <p v-if="dutyError" class="error" role="alert">{{ describeApiError(dutyError, '暂时无法读取职责') }}</p>
+        <button v-if="dutyError" type="button" :disabled="working" @click="retryDuties">重试读取职责</button>
+        <p v-else-if="dutyLoading" role="status">正在读取职责…</p>
+        <p v-if="duties && !duties.items.length">没有未完成职责。</p>
+        <ul v-else-if="duties">
           <li v-for="task in duties.items" :key="task.taskId">
             {{ task.title }} · {{ taskStatusNames[task.status] }}
             <span v-if="task.assignee"> · 执行</span>
@@ -110,7 +152,7 @@ function remove() {
             <button type="button" @click="emit('focusTask', task.taskId)">打开任务</button>
           </li>
         </ul>
-        <p v-if="duties.lastEffectiveOwner">这是当前唯一有效的项目负责人。</p>
+        <p v-if="duties?.lastEffectiveOwner">这是当前唯一有效的项目负责人。</p>
       </div>
 
       <form v-if="canChangeRole" @submit.prevent="saveRole">
@@ -125,7 +167,7 @@ function remove() {
         <p v-if="role === 'OBSERVER' && member.role !== 'OBSERVER' && duties?.items.length">
           降为观察成员后仍可查看项目。现有执行和确认职责会失效，需要负责人重新安排。
         </p>
-        <button :disabled="busy || stale || role === member.role">保存角色</button>
+        <button :disabled="working || stale || role === member.role">保存角色</button>
       </form>
 
       <form v-if="canRemove" @submit.prevent="remove">
@@ -136,7 +178,7 @@ function remove() {
           </select>
         </label>
         <label>移除或离开的原因 <input v-model="removalReason" required maxlength="60000"></label>
-        <button :disabled="busy || stale">{{ self ? '离开' : '移除成员' }}</button>
+        <button :disabled="working || stale">{{ self ? '离开' : '移除成员' }}</button>
       </form>
     </section>
   </div>
