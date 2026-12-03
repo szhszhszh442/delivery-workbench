@@ -212,6 +212,7 @@ async function loadProject(id = projectId.value) {
     if (failure instanceof ApiError && [403, 404].includes(failure.status)) {
       project.value = undefined
       projectMembers.value = []
+      drafts.clear()
       projects.value = projects.value.filter((item) => item.id !== id)
       const projectQueries = { queryKey: taskKeys.project(props.user.id, id) }
       void cache.cancelQueries(projectQueries)

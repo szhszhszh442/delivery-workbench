@@ -479,7 +479,8 @@ function createChild(current: Task) {
 
       <TabsContent v-show="tab === 'discussion'" value="discussion" force-mount class="detail-section">
         <TaskDiscussion :project="project" :task-id="selected.id" :user-id="userId" :members="members"
-          @draft-change="discussionDirty = $event" @session-expired="emit('sessionExpired')" />
+          @draft-change="discussionDirty = $event" @session-expired="emit('sessionExpired')"
+          @check-access="checkTaskAccess" />
       </TabsContent>
     </TabsRoot>
   </article>

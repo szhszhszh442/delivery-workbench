@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { ApiError, request } from '@/shared/api/http'
+import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
 import type { CommentPage, CommentRevision, CommentRevisionSummary, TaskComment } from '../api/comments'
 import type { Project, ProjectMember } from '../api/directory'
 
 const props = defineProps<{ project: Project; taskId: string; userId: string; members: ProjectMember[] }>()
-const emit = defineEmits<{ sessionExpired: []; draftChange: [dirty: boolean] }>()
+const emit = defineEmits<{ sessionExpired: []; checkAccess: []; draftChange: [dirty: boolean] }>()
 const path = `/projects/${props.project.id}/comments`
 const command = createCommandSender()
 const page = ref<CommentPage<TaskComment>>()
@@ -23,7 +23,7 @@ const history = ref<{ commentId: string; page: CommentPage<CommentRevisionSummar
 const canWrite = computed(() => props.project.status === 'ACTIVE' && props.project.currentRole !== 'OBSERVER')
 const memberId = computed(() => props.members.find((member) => member.user.id === props.userId)?.id)
 const drafting = computed(() => target.value !== undefined || draft.value.trim() !== '')
-watch(drafting, (dirty) => emit('draftChange', dirty), { immediate: true })
+watch(() => canWrite.value && drafting.value, (dirty) => emit('draftChange', dirty), { immediate: true })
 
 function memberName(id: string) {
   return props.members.find((member) => member.id === id)?.user.displayName ?? `成员 #${id}`
@@ -39,8 +39,9 @@ async function run(operation: () => Promise<void>) {
     if (failure instanceof ApiError && failure.status === 401) {
       emit('sessionExpired')
     } else {
-      error.value = failure instanceof ApiError ? failure.message : '暂时无法连接后端，请重试'
+      error.value = describeApiError(failure, '暂时无法连接后端，请重试')
       if (failure instanceof ApiError && failure.code === 'VERSION_CONFLICT') conflict.value = true
+      if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) emit('checkAccess')
     }
   } finally {
     busy.value = false
