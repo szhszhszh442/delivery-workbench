@@ -147,6 +147,7 @@ async function selectWorkspace(item?: Workspace) {
   }
   workspace.value = item
   if (!item) {
+    workspaceLoading.value = false
     sessionStorage.removeItem(workspaceStorageKey)
     return
   }
@@ -186,6 +187,17 @@ function resetProjectStatusForm() {
   hasMoreActiveTasks.value = false
 }
 
+function clearProjectQueries(ids: string[]) {
+  for (const id of ids) {
+    for (const queryKey of [taskKeys.project(props.user.id, id), projectStatusHistoryKey(props.user.id, id)]) {
+      void cache.cancelQueries({ queryKey })
+      cache.removeQueries({ queryKey })
+    }
+    notificationInbox.value?.projectUnavailable(id)
+  }
+  void cache.invalidateQueries({ queryKey: taskKeys.duties(props.user.id) })
+}
+
 function clearProjectAccess(id: string) {
   project.value = undefined
   projectMembers.value = []
@@ -195,12 +207,7 @@ function clearProjectAccess(id: string) {
   boardDraft.value = false
   resetProjectStatusForm()
   projects.value = projects.value.filter(item => item.id !== id)
-  for (const queryKey of [taskKeys.project(props.user.id, id), projectStatusHistoryKey(props.user.id, id)]) {
-    void cache.cancelQueries({ queryKey })
-    cache.removeQueries({ queryKey })
-  }
-  void cache.invalidateQueries({ queryKey: taskKeys.duties(props.user.id) })
-  notificationInbox.value?.projectUnavailable(id)
+  clearProjectQueries([id])
 }
 
 async function loadProject(id = projectId.value) {
@@ -394,28 +401,46 @@ function replaceMember<T extends ProjectMember | WorkspaceMember>(members: T[], 
   return members.map(member => member.id === updated.id && member.version < updated.version ? updated : member)
 }
 
+function confirmedSelfRemoval(updated: ProjectMember | WorkspaceMember, members: (ProjectMember | WorkspaceMember)[]) {
+  return updated.user.id === props.user.id && updated.status === 'INACTIVE'
+    && members.some(member => member.id === updated.id && member.version <= updated.version)
+}
+
+async function returnToProjectDirectory() {
+  await router.replace({ name: 'projects' })
+  await nextTick()
+  document.getElementById('work-content')?.focus({ preventScroll: true })
+}
+
 async function finishLeavingProject(id: string) {
   const workspaceId = workspace.value?.id
   projectRead++
   projectLoading.value = false
   clearProjectAccess(id)
-  await router.replace({ name: 'projects' })
-  await nextTick()
-  document.getElementById('work-content')?.focus({ preventScroll: true })
+  await returnToProjectDirectory()
   await run(() => refreshWorkspaces(workspaceId))
 }
 
+async function finishLeavingWorkspace(id: string) {
+  clearProjectQueries(projects.value.filter(project => project.workspaceId === id).map(project => project.id))
+  workspaces.value = workspaces.value.filter(item => item.id !== id)
+  const selection = selectWorkspace(workspaces.value[0]).catch(reportError)
+  await returnToProjectDirectory()
+  await selection
+}
+
 function refreshMemberships(updated?: ProjectMember | WorkspaceMember) {
+  const workspaceId = workspace.value?.id
   const currentProjectId = project.value?.id
   if (updated && 'workspaceMemberId' in updated) {
-    const current = projectMembers.value.find(member => member.id === updated.id)
-    if (currentProjectId && currentProjectId === projectId.value && current && current.version <= updated.version
-      && updated.user.id === props.user.id && updated.status === 'INACTIVE') return finishLeavingProject(currentProjectId)
+    if (currentProjectId && currentProjectId === projectId.value && confirmedSelfRemoval(updated, projectMembers.value)) {
+      return finishLeavingProject(currentProjectId)
+    }
     projectMembers.value = replaceMember(projectMembers.value, updated)
   } else if (updated) {
+    if (workspaceId && confirmedSelfRemoval(updated, workspaceMembers.value)) return finishLeavingWorkspace(workspaceId)
     workspaceMembers.value = replaceMember(workspaceMembers.value, updated)
   }
-  const workspaceId = workspace.value?.id
   return run(async () => {
     if (currentProjectId) await loadProject(currentProjectId)
     await refreshWorkspaces(workspaceId)
