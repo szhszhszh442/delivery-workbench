@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
 import type { Task } from '../api/tasks'
@@ -15,26 +15,32 @@ interface Blocker {
 const props = defineProps<{ task: Task; path: string; disabled: boolean }>()
 const emit = defineEmits<{ updated: [task?: Task]; sessionExpired: []; checkAccess: []; count: [open: number] }>()
 const command = createCommandSender()
-const blockers = ref<Blocker[]>([])
+const blockers = ref<Blocker[]>()
+const section = ref<HTMLElement>()
 const reason = ref('')
 const resolutions = ref<Record<string, string>>({})
 const busy = ref(false)
 const error = ref('')
+const readError = ref('')
 const conflict = ref(false)
-async function load() { blockers.value = await request<Blocker[]>(`${props.path}/blockers`) }
+async function load() {
+  blockers.value = await request<Blocker[]>(`${props.path}/blockers`)
+  readError.value = ''
+}
 function checkAccess(failure: unknown) {
   if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) emit('checkAccess')
 }
-async function run(operation: () => Promise<void>, resetError = true) {
+async function run(operation: () => Promise<void>, reading = false) {
   if (busy.value) return
   busy.value = true
-  if (resetError) error.value = ''
+  if (!reading) error.value = ''
   try { await operation() } catch (failure) {
     if (failure instanceof ApiError && failure.status === 401) emit('sessionExpired')
     else {
-      error.value = describeApiError(failure, '暂时无法处理任务阻碍，请重试')
+      const feedback = reading ? readError : error
+      feedback.value = describeApiError(failure, reading ? '暂时无法读取阻碍，请重试' : '暂时无法处理任务阻碍，请重试')
       checkAccess(failure)
-      if (failure instanceof ApiError && failure.status === 409) {
+      if (!reading && failure instanceof ApiError && failure.status === 409) {
         conflict.value = false
         try {
           const [task] = await Promise.all([request<Task>(props.path), load()])
@@ -48,12 +54,18 @@ async function run(operation: () => Promise<void>, resetError = true) {
     }
   } finally { busy.value = false }
 }
+async function retryRead(event: MouseEvent) {
+  const hadFocus = document.activeElement === event.currentTarget
+  await run(load, true)
+  await nextTick()
+  if (hadFocus && !readError.value && document.activeElement === document.body) section.value?.focus()
+}
 function add() {
   return run(async () => {
     const { blocker } = await command<{ blocker: Blocker }>(`${props.path}/blockers`, {
       expectedVersion: props.task.version, reason: reason.value.trim(), severity: 'HARD',
     })
-    blockers.value = [blocker, ...blockers.value.filter(item => item.id !== blocker.id)]
+    if (blockers.value) blockers.value = [blocker, ...blockers.value.filter(item => item.id !== blocker.id)]
     reason.value = ''; conflict.value = false
     emit('updated')
   })
@@ -63,23 +75,28 @@ function resolve(blocker: Blocker) {
     const { blocker: updated } = await command<{ blocker: Blocker }>(`${props.path}/blockers/${blocker.id}/resolve`, {
       expectedTaskVersion: props.task.version, expectedVersion: blocker.version, resolution: resolutions.value[blocker.id]?.trim(),
     })
-    blockers.value = blockers.value.map(item => item.id === updated.id ? updated : item)
+    blockers.value = blockers.value?.map(item => item.id === updated.id ? updated : item)
     delete resolutions.value[blocker.id]; conflict.value = false
     emit('updated')
   })
 }
-watch(() => [props.task.id, props.task.version], () => { void run(load, false) }, { immediate: true })
-watch(blockers, (items) => emit('count', items.filter((item) => item.status === 'OPEN').length), { immediate: true })
+watch(() => [props.task.id, props.task.version], () => { void run(load, true) }, { immediate: true })
+watch(blockers, (items) => { if (items) emit('count', items.filter((item) => item.status === 'OPEN').length) })
 </script>
 
 <template>
-  <section id="task-blockers" class="blockers" tabindex="-1" aria-labelledby="blockers-title">
+  <section id="task-blockers" ref="section" class="blockers" tabindex="-1" aria-labelledby="blockers-title">
     <h4 id="blockers-title">任务阻碍</h4>
     <p>未解决的硬阻碍会阻止提交和确认通过。</p>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <p v-if="conflict">阻碍列表已刷新，输入已保留。请核对最新状态后重试。</p>
-    <p v-if="!blockers.length">暂无阻碍。</p>
-    <ul v-else>
+    <div v-if="readError">
+      <p role="alert" class="error">{{ readError }}</p>
+      <button type="button" :disabled="busy" @click="retryRead">重试读取阻碍</button>
+    </div>
+    <p v-else-if="!blockers" role="status">正在读取阻碍…</p>
+    <p v-else-if="!blockers.length">暂无阻碍。</p>
+    <ul v-if="blockers?.length">
       <li v-for="blocker in blockers" :key="blocker.id" :id="`blocker-${blocker.id}`" tabindex="-1">
         {{ blocker.reason }} · {{ blocker.status === 'OPEN' ? '未解决' : '已解决' }}
         <p v-if="blocker.resolution">解决说明：{{ blocker.resolution }}</p>
