@@ -2502,6 +2502,31 @@ class DirectoryFlowTests {
         }
     }
 
+    @Test
+    void documentReferencesAndTotalShareASnapshotWhenAnotherMemberAddsAReference() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var docsPath = project.projectPath() + "/documents";
+            var document = createRequirement(owner, docsPath);
+            var revision = document.at("/currentRevision/id").asString();
+            var task = newReadyTask(owner, project.projectPath());
+            var references = taskPath(project, task) + "/document-references";
+            var original = data(owner.post(references, referenceInput(taskVersion(task), revision), key()), 201);
+            var append = owner.commandRequest("POST", references, referenceInput(taskVersion(original.get("task")), revision)
+                    .put("purpose", "PLAN"), key());
+            var reverse = docsPath + "/" + document.get("id").asString() + "/tasks?revisionId=" + revision;
+
+            var page = data(readPageAcrossWrite("DocumentMapper.referencingTasks", () -> executor.get(reverse),
+                    () -> owner.send(append)), 200);
+            assertThat(page.at("/items/0/referenceId")).isEqualTo(original.at("/reference/id"));
+            assertThat(page.get("total").asInt()).isEqualTo(1);
+            var refreshed = data(executor.get(reverse), 200);
+            assertThat(refreshed.get("items")).hasSize(2);
+            assertThat(refreshed.get("total").asInt()).isEqualTo(2);
+            assertThat(refreshed.at("/items/0/purpose").asString()).isEqualTo("PLAN");
+        }
+    }
+
     private <T> List<T> runWithFirstProjectLock(long projectId, Callable<T> first, Callable<T> second)
             throws Exception {
         var order = new LockOrder(projectId);

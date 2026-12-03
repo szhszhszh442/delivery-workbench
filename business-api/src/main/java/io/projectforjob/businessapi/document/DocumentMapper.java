@@ -24,10 +24,11 @@ interface DocumentMapper {
             <if test="kind != null">AND kind = #{kind}</if>
             <if test="!query.isEmpty()">AND LOCATE(#{query}, title) > 0</if>
             """;
-    String TASK_REFERENCES = """
+    String REFERENCE_FILTER = """
             FROM document_revision rev
-            JOIN task_document_reference ref ON ref.project_id = rev.project_id AND ref.document_revision_id = rev.id
-            JOIN task t ON t.project_id = ref.project_id AND t.id = ref.task_id
+            JOIN task_document_reference ref
+            <if test="revisionId != null">USE INDEX (idx_task_document_reference_revision)</if>
+                ON ref.project_id = rev.project_id AND ref.document_revision_id = rev.id
             WHERE rev.project_id = #{projectId} AND rev.document_id = #{documentId}
             <if test="revisionId != null">AND rev.id = #{revisionId}</if>
             """;
@@ -64,10 +65,21 @@ interface DocumentMapper {
             <script>
             SELECT ref.id AS reference_id, t.id AS task_id, t.title AS task_title, t.status AS task_status,
                    rev.id AS document_revision_id, rev.revision_no, rev.title AS revision_title, ref.purpose, ref.reason
-            """ + TASK_REFERENCES + " ORDER BY ref.id DESC LIMIT #{limit} OFFSET #{offset} </script>")
+            FROM (
+                SELECT ref.id
+            """ + REFERENCE_FILTER + """
+                ORDER BY ref.id DESC LIMIT #{limit} OFFSET #{offset}
+            ) matched
+            JOIN task_document_reference ref ON ref.id = matched.id
+            JOIN task t ON t.project_id = ref.project_id AND t.id = ref.task_id
+            JOIN document_revision rev ON rev.project_id = ref.project_id AND rev.id = ref.document_revision_id
+            ORDER BY matched.id DESC
+            </script>
+            """)
     List<ReferencingTaskRow> referencingTasks(long projectId, long documentId, Long revisionId, int limit, long offset);
 
-    @Select("<script>SELECT COUNT(*) " + TASK_REFERENCES + "</script>")
+    // The composite foreign key guarantees each reference has a task in the same project.
+    @Select("<script>SELECT COUNT(*) " + REFERENCE_FILTER + "</script>")
     long countReferencingTasks(long projectId, long documentId, Long revisionId);
 
     @Select("""
