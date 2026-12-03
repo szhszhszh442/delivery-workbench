@@ -13,8 +13,14 @@ import { createCommandSender } from '@/shared/api/commands'
 import TaskBoard from '@/views/TaskBoard.vue'
 import TaskScopeFields from '@/views/TaskScopeFields.vue'
 
-const props = defineProps<{ project: Project; members: ProjectMember[]; userId: string; selectedId?: string }>()
-const emit = defineEmits<{ openTask: [id: string]; changed: []; sessionExpired: []; projectUnavailable: [] }>()
+const props = defineProps<{
+  project: Project
+  members: ProjectMember[]
+  userId: string
+  selectedId?: string
+  checkingProject: boolean
+}>()
+const emit = defineEmits<{ openTask: [id: string]; changed: []; sessionExpired: []; checkProject: [] }>()
 const route = useRoute()
 const router = useRouter()
 const path = `/projects/${props.project.id}/tasks`
@@ -81,10 +87,11 @@ const accessError = computed(() => columns.value.map((column) => column.error)
 watch(accessError, (failure) => {
   if (!failure) return
   if (failure.status === 401) emit('sessionExpired')
-  if (failure.status === 403 || failure.status === 404) emit('projectUnavailable')
+  if (failure.status === 403 || failure.status === 404) emit('checkProject')
 })
 
 function refresh() {
+  emit('checkProject')
   columns.value.forEach((column) => { void column.refetch() })
 }
 
@@ -106,8 +113,14 @@ async function createTask() {
     emit('changed')
     emit('openTask', task.id)
   } catch (failure) {
-    if (failure instanceof ApiError && failure.status === 401) emit('sessionExpired')
-    else createError.value = describeApiError(failure)
+    if (failure instanceof ApiError && failure.status === 401) {
+      emit('sessionExpired')
+      return
+    }
+    createError.value = describeApiError(failure)
+    if (failure instanceof ApiError && ([403, 404].includes(failure.status) || failure.code === 'STATE_CONFLICT')) {
+      emit('checkProject')
+    }
   } finally {
     saving.value = false
   }
@@ -151,7 +164,7 @@ async function createTask() {
           </PopoverPortal>
         </PopoverRoot>
         <button type="button" class="refresh-button" data-variant="quiet" title="刷新任务" aria-label="刷新任务"
-          :disabled="loading" @click="refresh"><RefreshCw :size="17" aria-hidden="true" /></button>
+          :disabled="loading || checkingProject" @click="refresh"><RefreshCw :size="17" aria-hidden="true" /></button>
       </div>
 
       <div v-if="$slots.actions || (canCreate && !creating)" class="task-actions toolbar-actions">
@@ -171,10 +184,10 @@ async function createTask() {
     </div>
     <slot name="beforeTasks" />
 
+    <p v-if="creating && createError" class="create-error" role="alert">{{ createError }}</p>
     <form v-if="creating && canCreate" ref="createForm" class="create-form" @submit.prevent="createTask">
       <h3>新建任务</h3>
       <TaskScopeFields v-model="newScope" />
-      <p v-if="createError" role="alert">{{ createError }}</p>
       <div class="task-actions">
         <button data-variant="primary" :disabled="saving">创建任务</button>
         <button type="button" :disabled="saving" @click="creating = false">收起</button>
@@ -245,6 +258,7 @@ async function createTask() {
 .board-empty p { margin: 0; }
 .create-form { display: grid; gap: var(--space-3); margin-bottom: var(--space-4); }
 .create-form h3 { margin: 0; }
+.create-error { color: var(--color-error); }
 @media (min-width: 768px) {
   .task-toolbar { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-3); }
   .toolbar-search { width: min(100%, 28rem); min-width: 0; }

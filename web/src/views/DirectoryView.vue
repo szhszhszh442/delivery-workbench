@@ -192,7 +192,14 @@ async function loadProject(id = projectId.value) {
   if (!id) return
   try {
     const [details, members] = await Promise.all([
-      request<Project>(`/projects/${id}`), list<ProjectMember>(`/projects/${id}/members`),
+      request<Project>(`/projects/${id}`),
+      list<ProjectMember>(`/projects/${id}/members`).then(
+        items => ({ items }),
+        (failure: unknown) => {
+          if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) throw failure
+          return { failure }
+        },
+      ),
     ])
     if (read !== projectRead) return
     await ready
@@ -203,7 +210,9 @@ async function loadProject(id = projectId.value) {
     }
     if (read !== projectRead) return
     project.value = details
-    projectMembers.value = members
+    projects.value = projects.value.map(item => item.id === details.id ? details : item)
+    if ('failure' in members) projectError.value = describeApiError(members.failure)
+    else projectMembers.value = members.items
   } catch (failure) {
     if (read !== projectRead) return
     if (failure instanceof ApiError && failure.status === 401) {
@@ -522,7 +531,7 @@ function addProjectMember(projectId: string) {
         </section>
         <section v-else-if="route.name === 'project-tasks'">
           <ProjectTasks :project="project" :members="projectMembers" :user-id="user.id" :selected-id="taskId"
-            @open-task="openProjectTask" @changed="refreshTaskViews" @project-unavailable="loadProject()"
+            :checking-project="projectLoading" @open-task="openProjectTask" @changed="refreshTaskViews" @check-project="loadProject()"
             @session-expired="emit('sessionExpired')">
             <template v-if="canOpenAiDrafts" #actions>
               <button type="button" data-variant="quiet" class="draft-toggle" aria-label="AI 任务草案"
