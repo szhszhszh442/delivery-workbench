@@ -524,7 +524,8 @@ function addProjectMember(projectId: string) {
             <template v-if="canOpenAiDrafts && aiDraftsOpen" #beforeTasks>
               <AiTaskDraftPanel class="project-ai" :project-id="project.id" :user-id="user.id"
                 :can-write="project.status === 'ACTIVE' && project.currentRole !== 'OBSERVER'"
-                @open-task="openProjectTask" @adopted="refreshTaskViews" @session-expired="emit('sessionExpired')" />
+                @open-task="openProjectTask" @adopted="refreshTaskViews" @check-access="loadProject()"
+                @session-expired="emit('sessionExpired')" />
             </template>
           </ProjectTasks>
         </section>

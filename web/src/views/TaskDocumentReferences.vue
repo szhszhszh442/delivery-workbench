@@ -8,7 +8,7 @@ import DocumentReferenceList from './DocumentReferenceList.vue'
 import DocumentRevisionPicker from './DocumentRevisionPicker.vue'
 
 const props = defineProps<{ projectId: string; task: Task; taskPath: string; disabled: boolean }>()
-const emit = defineEmits<{ updated: []; sessionExpired: [] }>()
+const emit = defineEmits<{ updated: []; sessionExpired: []; checkAccess: [] }>()
 const command = createCommandSender()
 const path = `${props.taskPath}/document-references`
 const references = ref<DocumentReference[]>()
@@ -126,7 +126,7 @@ watch(() => props.task, () => {
             </select>
           </label>
           <DocumentRevisionPicker v-model="revisionId" :project-id="projectId" :disabled="disabled || !canEdit"
-            @session-expired="emit('sessionExpired')" />
+            @check-access="emit('checkAccess')" @session-expired="emit('sessionExpired')" />
         </template>
         <p v-else-if="removing">{{ removing.title }} · v{{ removing.revisionNo }}</p>
         <p v-else>该引用已移除。</p>

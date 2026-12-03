@@ -387,7 +387,7 @@ function createChild(current: Task) {
               </form>
             </div>
             <TaskDocumentReferences :task="selected" :project-id="project.id" :task-path="taskPath" :disabled="busy || stale"
-              @updated="changed()" @session-expired="emit('sessionExpired')" />
+              @updated="changed()" @check-access="checkTaskAccess" @session-expired="emit('sessionExpired')" />
           </Disclosure>
 
           <Disclosure v-model:open="dependenciesOpen" title="依赖与阻碍"

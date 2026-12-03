@@ -140,7 +140,8 @@ onUnmounted(() => {
           </select>
         </label>
         <DocumentRevisionPicker v-if="source.type === 'DOCUMENT'" v-model="source.version" :project-id="projectId" :disabled="pending || busy"
-          @document-selected="source.objectId = $event" @session-expired="emit('sessionExpired')" />
+          @document-selected="source.objectId = $event" @check-access="emit('checkAccess')"
+          @session-expired="emit('sessionExpired')" />
         <HandoverSourcePicker v-else-if="targetTask" :key="source.type" :type="source.type" :project-id="projectId"
           :task-id="targetTask.id" :object-id="source.objectId" :version="source.version"
           @selected="source.objectId = $event.objectId; source.version = $event.version"

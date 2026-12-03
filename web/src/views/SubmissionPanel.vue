@@ -263,7 +263,7 @@ watch([() => props.task, () => props.preferredSubmissionId], ([task, preferred],
         </label>
         <label v-else-if="material.kind === 'LINK'">链接 <input v-model="material.value" type="url" maxlength="2048" required></label>
         <DocumentRevisionPicker v-else v-model="material.value" :project-id="projectId" :disabled="busy"
-          @session-expired="emit('sessionExpired')" />
+          @check-access="emit('checkAccess')" @session-expired="emit('sessionExpired')" />
         <button v-if="materials.length > 1" type="button" data-variant="quiet" :disabled="busy"
           @click="materials.splice(index, 1)">移除材料</button>
       </fieldset>

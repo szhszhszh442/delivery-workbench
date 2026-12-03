@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { ApiError } from '@/shared/api/http'
+import { ApiError, describeApiError } from '@/shared/api/http'
 import { list } from '../api/directory'
 import { documentsPath, type DocumentSummary, type RevisionSummary } from '../api/documents'
 
 const props = defineProps<{ projectId: string; disabled: boolean }>()
-const emit = defineEmits<{ sessionExpired: []; documentSelected: [id: string] }>()
+const emit = defineEmits<{ sessionExpired: []; checkAccess: []; documentSelected: [id: string] }>()
 const model = defineModel<string>({ required: true })
 const path = documentsPath(props.projectId)
 const documents = ref<DocumentSummary[]>([])
@@ -27,7 +27,8 @@ async function load() {
     if (failure instanceof ApiError && failure.status === 401) {
       emit('sessionExpired')
     } else {
-      error.value = failure instanceof ApiError ? failure.message : '无法读取文档版本'
+      error.value = describeApiError(failure, '无法读取文档版本')
+      if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) emit('checkAccess')
     }
   } finally {
     busy.value = false
