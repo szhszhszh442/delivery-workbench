@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { getProjectStatusHistory } from '@/api/directory'
 import { ApiError, describeApiError } from '@/shared/api/http'
 import Disclosure from '@/shared/ui/Disclosure.vue'
+import { projectStatusHistoryKey } from './queryKeys'
 
 const props = defineProps<{ projectId: string; version: number; userId: string }>()
 const emit = defineEmits<{ checkAccess: []; sessionExpired: [] }>()
@@ -16,7 +17,7 @@ const { data, error, isFetching, isPending, refetch } = useQuery(computed(() => 
   const requestedPage = page.value
   return {
     enabled: open.value,
-    queryKey: ['project-status-history', props.userId, projectId, props.version, requestedPage],
+    queryKey: [...projectStatusHistoryKey(props.userId, projectId), props.version, requestedPage],
     queryFn: ({ signal }: { signal: AbortSignal }) => getProjectStatusHistory(projectId, requestedPage, signal),
   }
 }))

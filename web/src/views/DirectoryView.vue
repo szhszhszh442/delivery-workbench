@@ -22,6 +22,7 @@ import TaskDutyQueue from './TaskDutyQueue.vue'
 import type { InboxNotification } from '../api/notifications'
 import { taskStatusNames, type TaskDuty, type TaskStatus } from '../api/tasks'
 import ProjectStatusHistory from '@/features/projects/ProjectStatusHistory.vue'
+import { projectStatusHistoryKey } from '@/features/projects/queryKeys'
 import {
   list, type Workspace, type Project, type WorkspaceMember, type ProjectMember, type WorkspaceRole, type ProjectRole,
 } from '../api/directory'
@@ -185,6 +186,23 @@ function resetProjectStatusForm() {
   hasMoreActiveTasks.value = false
 }
 
+function clearProjectAccess(id: string) {
+  project.value = undefined
+  projectMembers.value = []
+  aiDraftsOpen.value = false
+  projectMemberId.value = ''
+  drafts.clear()
+  boardDraft.value = false
+  resetProjectStatusForm()
+  projects.value = projects.value.filter(item => item.id !== id)
+  for (const queryKey of [taskKeys.project(props.user.id, id), projectStatusHistoryKey(props.user.id, id)]) {
+    void cache.cancelQueries({ queryKey })
+    cache.removeQueries({ queryKey })
+  }
+  void cache.invalidateQueries({ queryKey: taskKeys.duties(props.user.id) })
+  notificationInbox.value?.projectUnavailable(id)
+}
+
 async function loadProject(id = projectId.value) {
   const read = ++projectRead
   if (project.value?.id !== id) {
@@ -227,19 +245,7 @@ async function loadProject(id = projectId.value) {
       emit('sessionExpired')
       return
     }
-    if (failure instanceof ApiError && [403, 404].includes(failure.status)) {
-      project.value = undefined
-      projectMembers.value = []
-      drafts.clear()
-      boardDraft.value = false
-      resetProjectStatusForm()
-      projects.value = projects.value.filter((item) => item.id !== id)
-      const projectQueries = { queryKey: taskKeys.project(props.user.id, id) }
-      void cache.cancelQueries(projectQueries)
-      cache.removeQueries(projectQueries)
-      void cache.invalidateQueries({ queryKey: taskKeys.duties(props.user.id) })
-      notificationInbox.value?.projectUnavailable(id)
-    }
+    if (failure instanceof ApiError && [403, 404].includes(failure.status)) clearProjectAccess(id)
     projectError.value = describeApiError(failure)
   } finally {
     if (read === projectRead) projectLoading.value = false
@@ -388,15 +394,30 @@ function replaceMember<T extends ProjectMember | WorkspaceMember>(members: T[], 
   return members.map(member => member.id === updated.id && member.version < updated.version ? updated : member)
 }
 
+async function finishLeavingProject(id: string) {
+  const workspaceId = workspace.value?.id
+  projectRead++
+  projectLoading.value = false
+  clearProjectAccess(id)
+  await router.replace({ name: 'projects' })
+  await nextTick()
+  document.getElementById('work-content')?.focus({ preventScroll: true })
+  await run(() => refreshWorkspaces(workspaceId))
+}
+
 function refreshMemberships(updated?: ProjectMember | WorkspaceMember) {
-  if (updated) {
-    if ('workspaceMemberId' in updated) projectMembers.value = replaceMember(projectMembers.value, updated)
-    else workspaceMembers.value = replaceMember(workspaceMembers.value, updated)
+  const currentProjectId = project.value?.id
+  if (updated && 'workspaceMemberId' in updated) {
+    const current = projectMembers.value.find(member => member.id === updated.id)
+    if (currentProjectId && currentProjectId === projectId.value && current && current.version <= updated.version
+      && updated.user.id === props.user.id && updated.status === 'INACTIVE') return finishLeavingProject(currentProjectId)
+    projectMembers.value = replaceMember(projectMembers.value, updated)
+  } else if (updated) {
+    workspaceMembers.value = replaceMember(workspaceMembers.value, updated)
   }
   const workspaceId = workspace.value?.id
-  const projectId = project.value?.id
   return run(async () => {
-    if (projectId) await loadProject(projectId)
+    if (currentProjectId) await loadProject(currentProjectId)
     await refreshWorkspaces(workspaceId)
   })
 }
