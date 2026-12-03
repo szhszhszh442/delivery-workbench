@@ -1337,6 +1337,32 @@ class DirectoryFlowTests {
     }
 
     @Test
+    void handoverActivityPageAndTotalShareASnapshotDuringCancellation() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount(); var outsider = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var tasks = project.projectPath() + "/tasks";
+            var target = data(owner.post(tasks, draftInput("验证活动来源"), key()), 201);
+            data(owner.post(tasks, draftInput("同项目另一任务"), key()), 201);
+            var task = taskPath(project, target);
+            var activities = task + "/handover-activities";
+            assertError(outsider.get(activities), 404, "NOT_FOUND");
+            var cancel = owner.commandRequest("POST", task + "/cancel", versionBody(taskVersion(target))
+                    .put("reason", "本期取消"), key());
+
+            var page = data(readPageAcrossWrite("AiMapper.handoverActivities", () -> executor.get(activities),
+                    () -> owner.send(cancel)), 200);
+            assertThat(page.get("items")).hasSize(1);
+            assertThat(page.get("total").asInt()).isEqualTo(1);
+            assertThat(page.at("/items/0/eventType").asString()).isEqualTo("TASK_CREATED");
+            var refreshed = data(executor.get(activities + "?pageSize=1"), 200);
+            assertThat(refreshed.get("total").asInt()).isEqualTo(2);
+            assertThat(refreshed.at("/items/0/eventType").asString()).isEqualTo("TASK_CANCELLED");
+            var second = data(executor.get(activities + "?pageSize=1&page=2"), 200);
+            assertThat(second.at("/items/0/id")).isEqualTo(page.at("/items/0/id"));
+        }
+    }
+
+    @Test
     void requiresCurrentWriteAccessForNewCommentsAndRevisions() throws Exception {
         try (var owner = createAccount(); var author = createAccount()) {
             var project = reviewProject(owner, author);
