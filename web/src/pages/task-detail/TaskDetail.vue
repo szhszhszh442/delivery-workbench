@@ -425,7 +425,8 @@ function createChild(current: Task) {
             </button>
             <AiTaskDraftPanel v-if="canOpenHandover && handoverOpen"
               :project-id="project.id" :user-id="userId" :can-write="canWrite" :target-task="selected"
-              @published="changed()" @refresh-task="changed()" @session-expired="emit('sessionExpired')" />
+              @published="changed()" @refresh-task="changed()" @check-access="checkTaskAccess"
+              @session-expired="emit('sessionExpired')" />
           </Disclosure>
 
           <Disclosure title="分派与管理">

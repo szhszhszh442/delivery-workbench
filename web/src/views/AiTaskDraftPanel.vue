@@ -12,7 +12,7 @@ import HandoverSourcePicker from './HandoverSourcePicker.vue'
 
 const props = defineProps<{ projectId: string; userId: string; canWrite: boolean;
   targetTask?: Pick<Task, 'id' | 'title' | 'version'> }>()
-const emit = defineEmits<{ sessionExpired: []; openTask: [id: string]; adopted: [];
+const emit = defineEmits<{ sessionExpired: []; checkAccess: []; openTask: [id: string]; adopted: [];
   published: [note: PublishedNote]; refreshTask: [] }>()
 const path = `/projects/${props.projectId}/ai`
 const handover = Boolean(props.targetTask)
@@ -144,7 +144,7 @@ onUnmounted(() => {
         <HandoverSourcePicker v-else-if="targetTask" :key="source.type" :type="source.type" :project-id="projectId"
           :task-id="targetTask.id" :object-id="source.objectId" :version="source.version"
           @selected="source.objectId = $event.objectId; source.version = $event.version"
-          @session-expired="emit('sessionExpired')" />
+          @check-access="emit('checkAccess')" @session-expired="emit('sessionExpired')" />
         <button v-if="handover || sources.length > 1" type="button" @click="sources.splice(index, 1)">移除来源</button>
       </fieldset>
       <button type="button" :disabled="pending || busy || sources.length >= (handover ? 19 : 20)" @click="sources.push(newSource())">

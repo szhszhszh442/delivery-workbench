@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { handoverActivityNames, type HandoverActivity } from '../api/ai'
-import { ApiError, request } from '@/shared/api/http'
+import { ApiError, describeApiError, request } from '@/shared/api/http'
 import type { CommentPage, CommentRevisionSummary, TaskComment } from '../api/comments'
 
 const props = defineProps<{ projectId: string; taskId: string; type: 'COMMENT' | 'ACTIVITY'; objectId: string; version: string }>()
-const emit = defineEmits<{ selected: [selection: { objectId: string; version: string }]; sessionExpired: [] }>()
+const emit = defineEmits<{ selected: [selection: { objectId: string; version: string }]; sessionExpired: []; checkAccess: [] }>()
 const commentsPath = `/projects/${props.projectId}/comments`
 const activitiesPath = `/projects/${props.projectId}/tasks/${props.taskId}/handover-activities`
 const comments = ref<CommentPage<TaskComment>>()
@@ -24,7 +24,10 @@ async function run(operation: () => Promise<void>) {
     await operation()
   } catch (failure) {
     if (failure instanceof ApiError && failure.status === 401) emit('sessionExpired')
-    else error.value = failure instanceof ApiError ? failure.message : '无法读取来源，请重试'
+    else {
+      error.value = describeApiError(failure, '无法读取来源，请重试')
+      if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) emit('checkAccess')
+    }
   } finally {
     busy.value = false
   }
