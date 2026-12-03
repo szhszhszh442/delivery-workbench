@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { ApiError } from '@/shared/api/http'
+import { nextTick, onMounted, ref } from 'vue'
+import { ApiError, describeApiError } from '@/shared/api/http'
 import { getNotifications, markNotificationRead, type InboxNotification, type NotificationPage } from '../api/notifications'
 
 defineProps<{ disabled: boolean }>()
@@ -9,6 +9,7 @@ const page = ref<NotificationPage>()
 const unreadOnly = ref(false)
 const busy = ref(false)
 const error = ref('')
+const refreshButton = ref<HTMLButtonElement>()
 
 const kindLabels: Record<string, string> = {
   SUBMISSION_CREATED: '有成果待确认',
@@ -32,7 +33,7 @@ async function run(operation: () => Promise<void>) {
     if (failure instanceof ApiError && failure.status === 401) {
       emit('sessionExpired')
     } else {
-      error.value = failure instanceof ApiError ? failure.message : '暂时无法读取通知，请重试'
+      error.value = describeApiError(failure, '暂时无法读取通知，请重试')
     }
   } finally {
     busy.value = false
@@ -45,17 +46,31 @@ async function load(next = 1) {
   page.value = next > lastPage ? await getNotifications(lastPage, unreadOnly.value) : result
 }
 
-function markRead(item: InboxNotification) {
-  return run(async () => {
+async function markRead(item: InboxNotification, trigger: EventTarget | null) {
+  const hadFocus = document.activeElement === trigger
+  let removed = false
+  await run(async () => {
     try {
       const state = await markNotificationRead(item.id)
       item.readAt = state.readAt
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 404) await load()
+      if (failure instanceof ApiError && failure.status === 404) {
+        const current = page.value
+        if (current) {
+          current.items = current.items.filter(candidate => candidate.id !== item.id)
+          current.total -= 1
+          removed = true
+        }
+        await load(current?.page)
+      }
       throw failure
     }
     if (unreadOnly.value) await load(page.value?.page)
   })
+  if (removed && hadFocus) {
+    await nextTick()
+    if (document.activeElement === document.body) refreshButton.value?.focus()
+  }
 }
 
 onMounted(() => run(() => load()))
@@ -66,7 +81,7 @@ onMounted(() => run(() => load()))
     <div class="actions">
       <h2 id="notification-inbox-title">站内通知</h2>
       <label><input v-model="unreadOnly" type="checkbox" :disabled="busy" @change="run(() => load())"> 只看未读</label>
-      <button type="button" :disabled="busy" @click="run(() => load())">刷新通知</button>
+      <button ref="refreshButton" type="button" :disabled="busy" @click="run(() => load())">刷新通知</button>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="page && !page.items.length">{{ unreadOnly ? '没有未读通知。' : '暂无通知。' }}</p>
@@ -78,7 +93,8 @@ onMounted(() => run(() => load()))
         <div class="actions">
           <time :datetime="item.createdAt">{{ new Date(item.createdAt).toLocaleString() }}</time>
           <button v-if="item.taskId" type="button" :disabled="disabled || busy" @click="emit('openTask', item)">查看任务</button>
-          <button v-if="item.readAt === null" type="button" :disabled="busy" @click="markRead(item)">标为已读</button>
+          <button v-if="item.readAt === null" type="button" :disabled="busy"
+            @click="markRead(item, $event.currentTarget)">标为已读</button>
         </div>
       </li>
     </ul>
