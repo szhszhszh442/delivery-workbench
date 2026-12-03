@@ -1314,6 +1314,29 @@ class DirectoryFlowTests {
     }
 
     @Test
+    void commentPageAndTotalShareASnapshotWhenAnotherMemberReplies() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var task = newReadyTask(owner, project.projectPath());
+            var comments = project.projectPath() + "/comments";
+            var parent = data(owner.post(comments, json.createObjectNode().put("taskId", taskId(task))
+                    .put("contentMarkdown", "请核对验收范围"), key()), 201);
+            var reply = executor.commandRequest("POST", comments, json.createObjectNode().put("taskId", taskId(task))
+                    .put("parentCommentId", parent.get("id").asString()).put("contentMarkdown", "已核对"), key());
+            var thread = comments + "?taskId=" + taskId(task);
+
+            var page = data(readPageAcrossWrite("TaskCommentMapper.list", () -> owner.get(thread),
+                    () -> executor.send(reply)), 200);
+            assertThat(page.at("/items/0/id")).isEqualTo(parent.get("id"));
+            assertThat(page.get("total").asInt()).isEqualTo(1);
+            var refreshed = data(owner.get(thread), 200);
+            assertThat(refreshed.get("items")).hasSize(2);
+            assertThat(refreshed.get("total").asInt()).isEqualTo(2);
+            assertThat(refreshed.at("/items/0/parentCommentId")).isEqualTo(parent.get("id"));
+        }
+    }
+
+    @Test
     void requiresCurrentWriteAccessForNewCommentsAndRevisions() throws Exception {
         try (var owner = createAccount(); var author = createAccount()) {
             var project = reviewProject(owner, author);

@@ -16,21 +16,31 @@ import io.projectforjob.businessapi.task.TaskCommentData.RevisionRow;
 @Mapper
 interface TaskCommentMapper {
 
-    String CURRENT = """
+    String CURRENT_FIELDS = """
             SELECT c.id, c.task_id, c.parent_comment_id, c.author_member_id, c.current_revision_id,
                 r.content_markdown, c.version, c.created_at, c.updated_at
-            FROM discussion_comment c JOIN comment_revision r
+            """;
+    String CURRENT_REVISION = """
+            JOIN comment_revision r
                 ON r.project_id = c.project_id AND r.comment_id = c.id AND r.id = c.current_revision_id
-            WHERE c.project_id = #{projectId}
             """;
 
-    @Select(CURRENT + "AND c.task_id = #{taskId} ORDER BY c.id DESC LIMIT #{limit} OFFSET #{offset}")
+    @Select(CURRENT_FIELDS + """
+            FROM (
+                SELECT id, project_id, task_id, parent_comment_id, author_member_id, current_revision_id,
+                    version, created_at, updated_at
+                FROM discussion_comment
+                WHERE project_id = #{projectId} AND task_id = #{taskId} AND current_revision_id IS NOT NULL
+                ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}
+            ) c
+            """ + CURRENT_REVISION + "ORDER BY c.id DESC")
     List<CommentRow> list(long projectId, long taskId, int limit, long offset);
 
     @Select("SELECT COUNT(*) FROM discussion_comment WHERE project_id = #{projectId} AND task_id = #{taskId}")
     long count(long projectId, long taskId);
 
-    @Select(CURRENT + "AND c.id = #{commentId}")
+    @Select(CURRENT_FIELDS + "FROM discussion_comment c " + CURRENT_REVISION
+            + "WHERE c.project_id = #{projectId} AND c.id = #{commentId}")
     CommentRow find(long projectId, long commentId);
 
     @Select("""
