@@ -34,11 +34,8 @@ class NotificationPolling implements SchedulingConfigurer {
 
     private void poll() {
         nextDelay = IDLE_DELAY;
-        for (int delivered = 0; delivered < BATCH_SIZE; delivered++) {
-            if (!worker.deliverNext()) {
-                return;
-            }
+        if (worker.deliverBatch(BATCH_SIZE)) {
+            nextDelay = BACKLOG_DELAY;
         }
-        nextDelay = BACKLOG_DELAY;
     }
 }

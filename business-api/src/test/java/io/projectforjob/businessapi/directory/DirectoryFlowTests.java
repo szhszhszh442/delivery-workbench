@@ -1426,6 +1426,45 @@ class DirectoryFlowTests {
     }
 
     @Test
+    void aBlockedProjectWaitsOnlyOncePerPollWhileAnotherProjectDelivers() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var blocked = reviewProject(owner, executor);
+            var available = reviewProject(owner, executor);
+            completeReview(owner, executor, blocked);
+            long first = latestDelivery(blocked.projectId());
+            completeReview(owner, executor, blocked);
+            long second = latestDelivery(blocked.projectId());
+            completeReview(owner, executor, available);
+            long other = latestDelivery(available.projectId());
+            for (long id : List.of(first, second, other)) {
+                makeDeliveryDue(id);
+            }
+
+            try (var blocker = dataSource.getConnection();
+                    var lock = blocker.prepareStatement("SELECT id FROM project WHERE id = ? FOR UPDATE")) {
+                blocker.setAutoCommit(false);
+                lock.setLong(1, blocked.projectId());
+                try (var rows = lock.executeQuery()) {
+                    assertThat(rows.next()).isTrue();
+                }
+                assertThat(notificationWorker.deliverBatch(2)).isTrue();
+                assertThat(jdbc.queryForMap("SELECT status, attempts FROM notification_delivery WHERE id = ?", other))
+                        .containsEntry("status", "DONE").containsEntry("attempts", 1);
+                assertThat(jdbc.queryForMap("SELECT status, attempts FROM notification_delivery WHERE id = ?", second))
+                        .containsEntry("status", "PENDING").containsEntry("attempts", 0);
+                blocker.rollback();
+            }
+
+            makeDeliveryDue(first);
+            assertThat(notificationWorker.deliverBatch(2)).isTrue();
+            assertThat(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM notification_delivery d JOIN notification n ON n.event_id = d.event_id
+                    WHERE d.id IN (?, ?, ?) AND d.status = 'DONE' AND d.lease_until IS NULL
+                    """, Integer.class, first, second, other)).isEqualTo(3);
+        }
+    }
+
+    @Test
     void taskListAndTotalShareASnapshotWhenATaskMovesToAnotherColumn() throws Exception {
         try (var owner = createAccount(); var executor = createAccount()) {
             var project = reviewProject(owner, executor);

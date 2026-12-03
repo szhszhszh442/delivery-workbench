@@ -26,17 +26,16 @@ class NotificationPollingTests {
         var context = new SimpleTriggerContext(Clock.fixed(started, ZoneOffset.UTC));
         assertThat(task.getTrigger().nextExecution(context)).isEqualTo(started);
 
-        when(worker.deliverNext()).thenReturn(true);
+        when(worker.deliverBatch(20)).thenReturn(true, false);
         task.getRunnable().run();
-        verify(worker, times(20)).deliverNext();
+        verify(worker).deliverBatch(20);
         var completed = started.plusSeconds(2);
         context.update(started, started, completed);
         var continuation = completed.plusMillis(100);
         assertThat(task.getTrigger().nextExecution(context)).isEqualTo(continuation);
 
-        when(worker.deliverNext()).thenReturn(true, false);
         task.getRunnable().run();
-        verify(worker, times(22)).deliverNext();
+        verify(worker, times(2)).deliverBatch(20);
         var drained = continuation.plusMillis(20);
         context.update(continuation, continuation, drained);
         assertThat(task.getTrigger().nextExecution(context)).isEqualTo(drained.plusSeconds(1));

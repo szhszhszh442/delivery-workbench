@@ -1,9 +1,11 @@
 package io.projectforjob.businessapi.notification;
 
 import java.util.List;
+import java.util.Set;
 
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
@@ -59,19 +61,34 @@ interface NotificationMapper {
             """)
     void markRead(long userId, long id);
 
-    @Select("""
-            SELECT id, project_id, event_id, attempts FROM notification_delivery
-            WHERE status = 'RUNNING' AND lease_until <= CURRENT_TIMESTAMP(3)
-            ORDER BY lease_until, id LIMIT 1 FOR UPDATE SKIP LOCKED
-            """)
-    Delivery expired();
+    String SKIP_DEFERRED_PROJECTS = """
+            <if test="!deferredProjects.isEmpty()">
+                AND project_id NOT IN
+                <foreach collection="deferredProjects" item="project" open="(" separator="," close=")">
+                    #{project}
+                </foreach>
+            </if>
+            """;
 
     @Select("""
+            <script>
             SELECT id, project_id, event_id, attempts FROM notification_delivery
-            WHERE status = 'PENDING' AND next_attempt_at <= CURRENT_TIMESTAMP(3)
-            ORDER BY next_attempt_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+            WHERE status = 'RUNNING' AND lease_until &lt;= CURRENT_TIMESTAMP(3)
+            """ + SKIP_DEFERRED_PROJECTS + """
+            ORDER BY lease_until, id LIMIT 1 FOR UPDATE SKIP LOCKED
+            </script>
             """)
-    Delivery pending();
+    Delivery expired(@Param("deferredProjects") Set<Long> deferredProjects);
+
+    @Select("""
+            <script>
+            SELECT id, project_id, event_id, attempts FROM notification_delivery
+            WHERE status = 'PENDING' AND next_attempt_at &lt;= CURRENT_TIMESTAMP(3)
+            """ + SKIP_DEFERRED_PROJECTS + """
+            ORDER BY next_attempt_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+            </script>
+            """)
+    Delivery pending(@Param("deferredProjects") Set<Long> deferredProjects);
 
     @Update("""
             UPDATE notification_delivery SET status = 'RUNNING', attempts = attempts + 1,

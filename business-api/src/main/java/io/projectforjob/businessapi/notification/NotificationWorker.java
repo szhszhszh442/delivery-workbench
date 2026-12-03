@@ -1,7 +1,11 @@
 package io.projectforjob.businessapi.notification;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -29,10 +33,22 @@ public class NotificationWorker {
     }
 
     public boolean deliverNext() {
-        var delivery = transaction.execute(status -> claim());
-        if (delivery == null) {
-            return false;
+        return deliverBatch(1);
+    }
+
+    public boolean deliverBatch(int limit) {
+        var deferredProjects = new HashSet<Long>();
+        for (int handled = 0; handled < limit; handled++) {
+            var delivery = transaction.execute(status -> claim(deferredProjects));
+            if (delivery == null) {
+                return false;
+            }
+            deliver(delivery, deferredProjects);
         }
+        return true;
+    }
+
+    private void deliver(Delivery delivery, Set<Long> deferredProjects) {
         try {
             transaction.executeWithoutResult(status -> {
                 directory.lockProjectForBackground(delivery.projectId());
@@ -42,18 +58,20 @@ public class NotificationWorker {
                 }
             });
         } catch (RuntimeException failure) {
+            if (failure instanceof PessimisticLockingFailureException) {
+                deferredProjects.add(delivery.projectId());
+            }
             var error = failure.getClass().getSimpleName();
             var delay = RETRY_SECONDS[Math.min(delivery.attempts(), RETRY_SECONDS.length) - 1];
             log.warn("Notification delivery failed for event {} ({})", delivery.eventId(), error);
             transaction.executeWithoutResult(status -> notifications.retry(delivery.id(), delivery.attempts(), delay, error));
         }
-        return true;
     }
 
-    private Delivery claim() {
-        var delivery = notifications.expired();
+    private Delivery claim(Set<Long> deferredProjects) {
+        var delivery = notifications.expired(deferredProjects);
         if (delivery == null) {
-            delivery = notifications.pending();
+            delivery = notifications.pending(deferredProjects);
         }
         if (delivery == null) {
             return null;
