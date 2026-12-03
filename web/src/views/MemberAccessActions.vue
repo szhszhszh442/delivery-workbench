@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { taskKeys } from '@/features/tasks/queryKeys'
 import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
-import type { ProjectMember, ProjectRole, WorkspaceMember, WorkspaceRole } from '../api/directory'
+import type { Project, ProjectMember, ProjectRole, WorkspaceMember, WorkspaceRole } from '../api/directory'
 import { taskStatusNames, type TaskStatus } from '../api/tasks'
 
 interface Responsibilities {
@@ -17,6 +17,7 @@ const props = defineProps<{
   scopeId: string
   userId: string
   member: ProjectMember | WorkspaceMember
+  visibleProjects?: Pick<Project, 'id' | 'name'>[]
   manager: boolean
   self: boolean
 }>()
@@ -33,6 +34,10 @@ const busy = ref(false)
 const error = ref('')
 const stale = ref(false)
 const affectedProjects = ref<string[]>([])
+const affectedProjectEntries = computed(() => {
+  const names = new Map(props.visibleProjects?.map(project => [project.id, project.name]))
+  return affectedProjects.value.map(id => ({ id, name: names.get(id) }))
+})
 const blockedRemoval = ref(false)
 const dutiesHeading = ref<HTMLElement>()
 const role = ref<ProjectRole | WorkspaceRole>(props.member.role)
@@ -136,7 +141,17 @@ function remove() {
     <section v-else>
       <button type="button" :disabled="working" @click="open = false">收起</button>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
-      <p v-if="affectedProjects.length">相关项目 ID {{ affectedProjects.join('、') }}</p>
+      <template v-if="affectedProjectEntries.length">
+        <ul class="affected-projects" aria-label="相关项目">
+          <li v-for="project in affectedProjectEntries" :key="project.id">
+            <RouterLink v-if="project.name" :to="{ name: 'project-members', params: { projectId: project.id } }">
+              {{ project.name }}
+            </RouterLink>
+            <span v-else>项目 ID {{ project.id }}</span>
+          </li>
+        </ul>
+        <p v-if="affectedProjectEntries.some(project => !project.name)">请联系无法打开的项目的负责人。</p>
+      </template>
       <button v-if="stale" type="button" :disabled="working" @click="emit('changed')">刷新成员资格</button>
       <div v-if="canViewDuties">
         <h4 ref="dutiesHeading" tabindex="-1">未完成职责</h4>
@@ -192,5 +207,6 @@ label { display: grid; gap: 0.35rem; }
 button, select, input { font: inherit; padding: 0.32rem 0.55rem; }
 button { justify-self: start; }
 li button { margin-left: 0.55rem; }
+.affected-projects { overflow-wrap: anywhere; }
 .error { color: #a52832; }
 </style>

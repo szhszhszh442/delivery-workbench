@@ -475,6 +475,7 @@ function addProjectMember(projectId: string) {
                 scope="workspace"
                 :scope-id="workspace.id"
                 :user-id="user.id"
+                :visible-projects="projects"
                 :member="member"
                 :manager="workspace.currentRole === 'ADMIN'"
                 :self="member.user.id === user.id"
