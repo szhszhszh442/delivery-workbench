@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { ApiError, request } from '@/shared/api/http'
+import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
 import type { Task } from '../api/tasks'
 
@@ -13,7 +13,7 @@ interface Blocker {
 }
 
 const props = defineProps<{ task: Task; path: string; disabled: boolean }>()
-const emit = defineEmits<{ updated: []; sessionExpired: []; count: [open: number] }>()
+const emit = defineEmits<{ updated: [task?: Task]; sessionExpired: []; checkAccess: []; count: [open: number] }>()
 const command = createCommandSender()
 const blockers = ref<Blocker[]>([])
 const reason = ref('')
@@ -22,22 +22,27 @@ const busy = ref(false)
 const error = ref('')
 const conflict = ref(false)
 async function load() { blockers.value = await request<Blocker[]>(`${props.path}/blockers`) }
-async function run(operation: () => Promise<void>) {
+function checkAccess(failure: unknown) {
+  if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) emit('checkAccess')
+}
+async function run(operation: () => Promise<void>, resetError = true) {
   if (busy.value) return
   busy.value = true
-  error.value = ''
+  if (resetError) error.value = ''
   try { await operation() } catch (failure) {
     if (failure instanceof ApiError && failure.status === 401) emit('sessionExpired')
     else {
-      error.value = failure instanceof ApiError ? failure.message : '暂时无法连接后端'
+      error.value = describeApiError(failure, '暂时无法处理任务阻碍，请重试')
+      checkAccess(failure)
       if (failure instanceof ApiError && failure.status === 409) {
         conflict.value = false
         try {
-          await load()
-          emit('updated')
+          const [task] = await Promise.all([request<Task>(props.path), load()])
+          emit('updated', task)
           conflict.value = true
-        } catch {
-          // Keep the input and the original error when a refresh fails.
+        } catch (refreshFailure) {
+          if (refreshFailure instanceof ApiError && refreshFailure.status === 401) emit('sessionExpired')
+          else checkAccess(refreshFailure)
         }
       }
     }
@@ -63,7 +68,7 @@ function resolve(blocker: Blocker) {
     emit('updated')
   })
 }
-watch(() => [props.task.id, props.task.version], () => { void run(load) }, { immediate: true })
+watch(() => [props.task.id, props.task.version], () => { void run(load, false) }, { immediate: true })
 watch(blockers, (items) => emit('count', items.filter((item) => item.status === 'OPEN').length), { immediate: true })
 </script>
 

@@ -393,7 +393,7 @@ function createChild(current: Task) {
           <Disclosure v-model:open="dependenciesOpen" title="依赖与阻碍"
             :meta="openBlockers ? `${openBlockers} 项硬阻碍` : undefined">
             <TaskBlockers :task="selected" :path="taskPath" :disabled="busy || stale" @count="openBlockers = $event"
-              @updated="changed()" @session-expired="emit('sessionExpired')" />
+              @updated="changed($event)" @check-access="checkTaskAccess" @session-expired="emit('sessionExpired')" />
             <TaskRelations :task="selected" :path="path" :disabled="busy || stale"
               @open="emit('openTask', $event)" @updated="changed()" @session-expired="emit('sessionExpired')" />
             <button v-if="selected.allowedActions.includes('ADD_CHILD') && !creating" type="button" :disabled="busy || stale"
