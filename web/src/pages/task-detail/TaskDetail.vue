@@ -96,8 +96,8 @@ const refreshing = computed(() => task.isFetching.value || (tab.value === 'submi
 const hasSubmissions = computed(() => selected.value && (selected.value.submissionCount > 0
   || ['IN_PROGRESS', 'IN_REVIEW', 'DONE', 'CANCELLED'].includes(selected.value.status)))
 const dutyDirty = computed(() => Boolean(selected.value && dutyBase.value !== undefined))
-const dirty = computed(() => notesDirty.value || checklistDirty.value || submissionDirty.value || discussionDirty.value
-  || editBase.value !== undefined || creating.value || dutyDirty.value)
+const dirty = computed(() => !hiddenForAccess.value && (notesDirty.value || checklistDirty.value || submissionDirty.value
+  || discussionDirty.value || editBase.value !== undefined || creating.value || dutyDirty.value))
 watch(dirty, (value) => emit('draftChange', props.taskId, value), { immediate: true })
 onUnmounted(() => emit('draftChange', props.taskId, false))
 
@@ -418,7 +418,8 @@ function createChild(current: Task) {
 
           <Disclosure title="执行记录">
             <TaskExecutionNotes :task="selected" :path="taskPath" :disabled="busy || stale"
-              @draft-change="notesDirty = $event" @updated="changed($event)" @session-expired="emit('sessionExpired')" />
+              @draft-change="notesDirty = $event" @updated="changed($event)"
+              @check-access="checkTaskAccess" @session-expired="emit('sessionExpired')" />
             <button v-if="canOpenHandover" type="button" :aria-expanded="handoverOpen" @click="handoverOpen = !handoverOpen">
               AI 接手说明
             </button>

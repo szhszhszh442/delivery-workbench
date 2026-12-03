@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ApiError, request } from '@/shared/api/http'
+import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
 import type { Task } from '../api/tasks'
 
 const props = defineProps<{ task: Task; path: string; disabled: boolean }>()
-const emit = defineEmits<{ updated: [task: Task]; sessionExpired: []; draftChange: [dirty: boolean] }>()
+const emit = defineEmits<{ updated: [task: Task]; sessionExpired: []; checkAccess: []; draftChange: [dirty: boolean] }>()
 const command = createCommandSender()
 const draft = ref('')
 const baseVersion = ref<number>()
@@ -15,7 +15,7 @@ const error = ref('')
 const canEdit = computed(() => props.task.allowedActions.includes('EDIT_EXECUTION_NOTES'))
 const stale = computed(() => needsReload.value || baseVersion.value !== props.task.version)
 const blocked = computed(() => loading.value || props.disabled)
-watch(() => baseVersion.value !== undefined && draft.value !== props.task.executionNotes,
+watch(() => canEdit.value && baseVersion.value !== undefined && draft.value !== props.task.executionNotes,
   (dirty) => emit('draftChange', dirty), { immediate: true })
 
 function start() {
@@ -45,7 +45,8 @@ async function run(action: () => Promise<void>) {
       emit('sessionExpired')
     } else {
       needsReload.value ||= failure instanceof ApiError && failure.status === 409
-      error.value = failure instanceof ApiError ? failure.message : '暂时无法处理执行说明，请重试'
+      error.value = describeApiError(failure, '暂时无法处理执行说明，请重试')
+      if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) emit('checkAccess')
     }
   } finally {
     loading.value = false
@@ -80,10 +81,10 @@ function save() {
     </div>
     <p v-if="task.executionNotes" class="body">{{ task.executionNotes }}</p>
     <p v-else>暂无执行说明。</p>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
     <form v-if="canEdit && baseVersion !== undefined" @submit.prevent="save">
       <label for="execution-notes-draft">执行说明稿</label>
       <textarea id="execution-notes-draft" v-model="draft" rows="5" maxlength="60000" :disabled="blocked"></textarea>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
       <p v-if="stale" role="status">草稿已保留。请核对当前说明，再采用当前版本。</p>
       <div class="actions">
         <button v-if="needsReload" type="button" :disabled="blocked" @click="reload">载入最新说明</button>
