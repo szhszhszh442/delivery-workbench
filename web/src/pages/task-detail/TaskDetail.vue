@@ -395,7 +395,7 @@ function createChild(current: Task) {
             <TaskBlockers :task="selected" :path="taskPath" :disabled="busy || stale" @count="openBlockers = $event"
               @updated="changed($event)" @check-access="checkTaskAccess" @session-expired="emit('sessionExpired')" />
             <TaskRelations :task="selected" :path="path" :query-key="queryKey" :disabled="busy || stale"
-              @open="emit('openTask', $event)" @updated="changed()" @check-access="checkTaskAccess"
+              @open="emit('openTask', $event)" @updated="changed($event)" @check-access="checkTaskAccess"
               @session-expired="emit('sessionExpired')" />
             <button v-if="selected.allowedActions.includes('ADD_CHILD') && !creating" type="button" :disabled="busy || stale"
               @click="startChild">新建子任务</button>
