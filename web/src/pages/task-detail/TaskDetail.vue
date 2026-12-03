@@ -66,6 +66,7 @@ const dependenciesOpen = ref(false)
 const shareMessage = ref('')
 const manualShare = ref(false)
 const submissionPanel = ref<InstanceType<typeof SubmissionPanel>>()
+const taskRelations = ref<InstanceType<typeof TaskRelations>>()
 const stale = ref(false)
 const editBase = ref<number>()
 const editScope = ref(emptyScope())
@@ -92,7 +93,9 @@ const canWrite = computed(() => props.project.status === 'ACTIVE' && props.proje
 const canOpenHandover = computed(() => canWrite.value
   || Boolean(sessionStorage.getItem(`workbench:handover:${props.userId}:${props.project.id}:${props.taskId}`)))
 const tab = computed(() => props.section === 'submissions' || props.section === 'discussion' ? props.section : 'overview')
-const refreshing = computed(() => task.isFetching.value || (tab.value === 'submissions' && submissionPanel.value?.refreshing))
+const refreshing = computed(() => task.isFetching.value
+  || (tab.value === 'submissions' && submissionPanel.value?.refreshing)
+  || (tab.value === 'overview' && dependenciesOpen.value && taskRelations.value?.refreshing))
 const hasSubmissions = computed(() => selected.value && (selected.value.submissionCount > 0
   || ['IN_PROGRESS', 'IN_REVIEW', 'DONE', 'CANCELLED'].includes(selected.value.status)))
 const dutyDirty = computed(() => Boolean(selected.value && dutyBase.value !== undefined))
@@ -131,9 +134,16 @@ watch(() => props.shareUrl, () => {
   manualShare.value = false
 })
 
-function refreshDetail() {
-  if (tab.value === 'submissions' && submissionPanel.value) submissionPanel.value.refresh()
-  else void task.refetch()
+async function refreshDetail() {
+  if (tab.value === 'submissions' && submissionPanel.value) {
+    submissionPanel.value.refresh()
+    return
+  }
+  const previousVersion = selected.value?.version
+  const result = await task.refetch()
+  if (!result.isError && result.data?.version === previousVersion && tab.value === 'overview' && dependenciesOpen.value) {
+    await taskRelations.value?.refresh()
+  }
 }
 
 function checkTaskAccess() {
@@ -394,7 +404,7 @@ function createChild(current: Task) {
             :meta="openBlockers ? `${openBlockers} 项硬阻碍` : undefined">
             <TaskBlockers :task="selected" :path="taskPath" :disabled="busy || stale" @count="openBlockers = $event"
               @updated="changed($event)" @check-access="checkTaskAccess" @session-expired="emit('sessionExpired')" />
-            <TaskRelations :task="selected" :path="path" :query-key="queryKey" :disabled="busy || stale"
+            <TaskRelations ref="taskRelations" :task="selected" :path="path" :query-key="queryKey" :disabled="busy || stale"
               @open="emit('openTask', $event)" @updated="changed($event)" @check-access="checkTaskAccess"
               @session-expired="emit('sessionExpired')" />
             <button v-if="selected.allowedActions.includes('ADD_CHILD') && !creating" type="button" :disabled="busy || stale"

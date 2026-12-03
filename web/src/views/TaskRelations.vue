@@ -201,10 +201,13 @@ function excludeFromParent() {
     emit('updated', task)
   })
 }
-watch([() => props.task.id, () => props.task.version], () => {
-  if (busy.value) refreshQueued = true
-  else void run(load, true)
-}, { immediate: true })
+function refresh() {
+  if (!busy.value) return run(load, true)
+  refreshQueued = true
+}
+
+watch([() => props.task.id, () => props.task.version], refresh, { immediate: true })
+defineExpose({ refresh, refreshing: reading })
 </script>
 
 <template>
