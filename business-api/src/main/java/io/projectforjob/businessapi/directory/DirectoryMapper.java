@@ -137,9 +137,9 @@ interface DirectoryMapper {
 
     @Select("""
             SELECT id, title, status FROM task WHERE project_id = #{projectId} AND status NOT IN ('DONE','CANCELLED')
-            ORDER BY id LIMIT 20
+            ORDER BY id LIMIT #{limit}
             """)
-    List<OpenTask> openProjectTasks(long projectId);
+    List<OpenTask> openProjectTasks(long projectId, int limit);
 
     String PROJECT_STATUS_HISTORY = """
             FROM activity_event e

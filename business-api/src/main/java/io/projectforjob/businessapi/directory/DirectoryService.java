@@ -28,6 +28,8 @@ import io.projectforjob.businessapi.directory.DirectoryData.WorkspaceRow;
 @Service
 public class DirectoryService {
 
+    private static final int ARCHIVE_TASK_PREVIEW_LIMIT = 20;
+
     private final DirectoryMapper directory;
     private final DirectoryCommands commands;
     private final MembershipMapper memberships;
@@ -136,11 +138,13 @@ public class DirectoryService {
                         throw ApiFailure.conflict(archive ? "项目已归档" : "只有已归档项目可以恢复");
                     }
                     if (archive) {
-                        var open = directory.openProjectTasks(projectId);
+                        var open = directory.openProjectTasks(projectId, ARCHIVE_TASK_PREVIEW_LIMIT + 1);
                         if (!open.isEmpty()) {
-                            var violations = open.stream().map(task -> Map.of("reason", "TASK_ACTIVE", "objectId",
-                                    Long.toString(task.id()), "title", task.title(), "status", task.status())).toList();
-                            throw ApiFailure.precondition("请先处理项目中的未完成任务", Map.of("violations", violations));
+                            var violations = open.stream().limit(ARCHIVE_TASK_PREVIEW_LIMIT)
+                                    .map(task -> Map.of("reason", "TASK_ACTIVE", "objectId",
+                                            Long.toString(task.id()), "title", task.title(), "status", task.status())).toList();
+                            throw ApiFailure.precondition("请先处理项目中的未完成任务", Map.of("violations", violations,
+                                    "hasMoreActiveTasks", open.size() > ARCHIVE_TASK_PREVIEW_LIMIT));
                         }
                     }
                     // The effective owner who passed lockProject already satisfies the retained owner rule.

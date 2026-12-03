@@ -52,6 +52,7 @@ const canOpenAiDrafts = computed(() => {
 const workspaceName = ref('')
 const projectStatusReason = ref('')
 const openProjectTasks = ref<{ objectId: string; title: string; status: TaskStatus }[]>([])
+const hasMoreActiveTasks = ref(false)
 const memberLogin = ref('')
 const workspaceRole = ref<WorkspaceRole>('MEMBER')
 const projectMemberId = ref('')
@@ -186,6 +187,7 @@ async function loadProject(id = projectId.value) {
     aiDraftsOpen.value = false
     projectMemberId.value = ''
     openProjectTasks.value = []
+    hasMoreActiveTasks.value = false
     projectStatusReason.value = ''
   }
   projectLoading.value = Boolean(id)
@@ -345,6 +347,7 @@ function changeProjectStatus(current: Project) {
     const action = current.status === 'ACTIVE' ? 'archive' : 'restore'
     const reason = projectStatusReason.value.trim()
     openProjectTasks.value = []
+    hasMoreActiveTasks.value = false
     try {
       const result = await command<Project>(`/projects/${current.id}/${action}`, {
         expectedVersion: current.version, reason,
@@ -364,6 +367,7 @@ function changeProjectStatus(current: Project) {
         const violations = failure.details?.violations
         if (Array.isArray(violations)) {
           openProjectTasks.value = violations.filter(item => item?.reason === 'TASK_ACTIVE')
+          hasMoreActiveTasks.value = failure.details?.hasMoreActiveTasks === true
         }
         if ([403, 404, 409].includes(failure.status)) {
           await loadProject(current.id)
@@ -529,12 +533,18 @@ function addProjectMember(projectId: string) {
               <button :disabled="busy || !projectStatusReason.trim()">
                 {{ project.status === 'ACTIVE' ? '归档项目' : '恢复项目' }}
               </button>
-              <ul v-if="openProjectTasks.length">
-                <li v-for="task in openProjectTasks" :key="task.objectId">
-                  <button type="button" @click="openProjectTask(task.objectId)">{{ task.title }}</button>
-                  · {{ taskStatusNames[task.status] }}
-                </li>
-              </ul>
+              <template v-if="project.status === 'ACTIVE' && openProjectTasks.length">
+                <div v-if="hasMoreActiveTasks">
+                  <p>还有其他未完成任务。当前显示前 {{ openProjectTasks.length }} 项。</p>
+                  <RouterLink :to="{ name: 'project-tasks', params: { projectId: project.id } }">打开任务看板</RouterLink>
+                </div>
+                <ul>
+                  <li v-for="task in openProjectTasks" :key="task.objectId">
+                    <button type="button" @click="openProjectTask(task.objectId)">{{ task.title }}</button>
+                    · {{ taskStatusNames[task.status] }}
+                  </li>
+                </ul>
+              </template>
             </form>
           </Disclosure>
         </section>

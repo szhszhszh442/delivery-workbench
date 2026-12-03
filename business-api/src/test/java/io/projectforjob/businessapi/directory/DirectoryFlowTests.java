@@ -2425,6 +2425,31 @@ class DirectoryFlowTests {
     }
 
     @Test
+    void indicatesWhenArchiveBlockingTasksExceedThePreview() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var path = project.projectPath();
+            var archive = versionBody(taskVersion(data(owner.get(path), 200))).put("reason", "结束交付");
+            for (int i = 1; i <= 20; i++) {
+                data(owner.post(path + "/tasks", draftInput("未完成任务 " + i), key()), 201);
+            }
+            var last = data(owner.post(path + "/tasks", draftInput("第 21 项未完成任务"), key()), 201);
+            var truncated = owner.post(path + "/archive", archive, key());
+            assertThat(violations(truncated).size()).isEqualTo(20);
+            assertThat(truncated.body().at("/error/details/hasMoreActiveTasks").asBoolean()).isTrue();
+
+            data(owner.post(taskPath(project, last) + "/cancel",
+                    versionBody(taskVersion(last)).put("reason", "移出本轮"), key()), 200);
+            var complete = owner.post(path + "/archive", archive, key());
+            assertThat(violations(complete).size()).isEqualTo(20);
+            var hasMore = complete.body().at("/error/details/hasMoreActiveTasks");
+            assertThat(hasMore.isBoolean()).isTrue();
+            assertThat(hasMore.asBoolean()).isFalse();
+            assertThat(data(owner.get(path), 200).at("/status").asString()).isEqualTo("ACTIVE");
+        }
+    }
+
+    @Test
     void listsMyCurrentResponsibilitiesAcrossProjectsAndReflectsAccessChanges() throws Exception {
         try (var owner = createAccount(); var executor = createAccount(); var replacement = createAccount()) {
             var first = reviewProject(owner, executor);
