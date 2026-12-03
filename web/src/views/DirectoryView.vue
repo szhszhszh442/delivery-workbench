@@ -116,6 +116,7 @@ const hasDetail = computed(() => fullPage.value || Boolean(taskId.value))
 const projectLoading = ref(false)
 const projectError = ref('')
 const drafts = new Set<string>()
+const boardDraft = ref(false)
 const relatedTasks = ref<{ id: string; section?: string; submission?: string }[]>([])
 let workspaceRead = 0
 let projectRead = 0
@@ -223,6 +224,7 @@ async function loadProject(id = projectId.value) {
       project.value = undefined
       projectMembers.value = []
       drafts.clear()
+      boardDraft.value = false
       projects.value = projects.value.filter((item) => item.id !== id)
       const projectQueries = { queryKey: taskKeys.project(props.user.id, id) }
       void cache.cancelQueries(projectQueries)
@@ -254,9 +256,16 @@ watch(taskId, (id, previous) => {
 })
 
 function confirmLeave(to: RouteLocationNormalized, from: RouteLocationNormalized) {
-  if (!routeTask(from) || to.name === 'login' || !drafts.size) return true
-  if (routeTask(to) && routeProject(to) === routeProject(from)) return true
-  return window.confirm('有未保存的任务草稿。离开详情并放弃草稿？')
+  if (to.name === 'login') return true
+  const sameProject = routeProject(to) === routeProject(from)
+  const leavingDetail = routeTask(from) && drafts.size > 0 && (!routeTask(to) || !sameProject)
+  const leavingBoard = from.name === 'project-tasks' && (to.name !== 'project-tasks' || !sameProject)
+  if (leavingBoard && boardDraft.value) {
+    return window.confirm(leavingDetail
+      ? '看板和任务详情都有未保存的草稿。离开并放弃草稿？'
+      : '有未保存的新建任务草稿。离开看板并放弃草稿？')
+  }
+  return !leavingDetail || window.confirm('有未保存的任务草稿。离开详情并放弃草稿？')
 }
 onBeforeRouteUpdate(confirmLeave)
 onBeforeRouteLeave(confirmLeave)
@@ -532,7 +541,7 @@ function addProjectMember(projectId: string) {
         <section v-else-if="route.name === 'project-tasks'">
           <ProjectTasks :project="project" :members="projectMembers" :user-id="user.id" :selected-id="taskId"
             :checking-project="projectLoading" @open-task="openProjectTask" @changed="refreshTaskViews" @check-project="loadProject()"
-            @session-expired="emit('sessionExpired')">
+            @draft-change="boardDraft = $event" @session-expired="emit('sessionExpired')">
             <template v-if="canOpenAiDrafts" #actions>
               <button type="button" data-variant="quiet" class="draft-toggle" aria-label="AI 任务草案"
                 :aria-expanded="aiDraftsOpen" @click="aiDraftsOpen = !aiDraftsOpen">

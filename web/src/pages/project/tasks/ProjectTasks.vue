@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useQueries } from '@tanstack/vue-query'
 import { Plus, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-vue-next'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
@@ -20,7 +20,7 @@ const props = defineProps<{
   selectedId?: string
   checkingProject: boolean
 }>()
-const emit = defineEmits<{ openTask: [id: string]; changed: []; sessionExpired: []; checkProject: [] }>()
+const emit = defineEmits<{ openTask: [id: string]; changed: []; sessionExpired: []; checkProject: []; draftChange: [dirty: boolean] }>()
 const route = useRoute()
 const router = useRouter()
 const path = `/projects/${props.project.id}/tasks`
@@ -33,6 +33,11 @@ const assignee = computed(() => typeof route.query.assignee === 'string' ? route
 const boardPages = ref<Partial<Record<TaskStatus, number>>>({})
 const creating = ref(false)
 const newScope = ref(emptyScope())
+const draftPayload = computed(() => scopePayload(newScope.value))
+const draftDirty = computed(() => {
+  const { title, goal, expectedOutcome, acceptanceCriteria, openQuestions } = draftPayload.value
+  return Boolean(title || goal || expectedOutcome || acceptanceCriteria.length || openQuestions.length)
+})
 const saving = ref(false)
 const createError = ref('')
 const createForm = ref<HTMLFormElement>()
@@ -42,6 +47,8 @@ const hasFilters = computed(() => Boolean(queryText.value || status.value || ass
 
 watch(queryText, (value) => { search.value = value })
 watch([queryText, status, assignee], () => { boardPages.value = {} })
+watch(draftDirty, (dirty) => emit('draftChange', dirty), { immediate: true })
+onUnmounted(() => emit('draftChange', false))
 
 function changeQuery(next: Record<string, string | undefined>) {
   return router.replace({
@@ -106,7 +113,7 @@ async function createTask() {
   saving.value = true
   createError.value = ''
   try {
-    const task = await command<Task>(path, scopePayload(newScope.value))
+    const task = await command<Task>(path, draftPayload.value)
     newScope.value = emptyScope()
     creating.value = false
     await clearFilters()
