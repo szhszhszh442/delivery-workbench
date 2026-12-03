@@ -226,8 +226,8 @@ async function loadProject(id = projectId.value) {
   }
 }
 
-function refreshTaskViews() {
-  if (projectId.value) void cache.invalidateQueries({ queryKey: taskKeys.project(props.user.id, projectId.value) })
+function refreshTaskViews(id = projectId.value) {
+  if (id) void cache.invalidateQueries({ queryKey: taskKeys.project(props.user.id, id) })
   void cache.invalidateQueries({ queryKey: taskKeys.duties(props.user.id) })
 }
 
@@ -330,18 +330,24 @@ function changeProjectStatus(current: Project) {
       const result = await command<Project>(`/projects/${current.id}/${action}`, {
         expectedVersion: current.version, reason,
       })
-      projects.value = projects.value.map(item => item.id === result.id ? result : item)
+      function applyStatus(item: Project): Project {
+        if (item.id !== result.id || item.version >= result.version) return item
+        return { ...item, status: result.status, version: result.version }
+      }
+      projects.value = projects.value.map(applyStatus)
+      refreshTaskViews(result.id)
+      if (projectId.value !== result.id) return
+      if (project.value) project.value = applyStatus(project.value)
       projectStatusReason.value = ''
-      await loadProject(current.id)
+      await loadProject(result.id)
     } catch (failure) {
-      if (failure instanceof ApiError) {
+      if (failure instanceof ApiError && projectId.value === current.id) {
         const violations = failure.details?.violations
         if (Array.isArray(violations)) {
           openProjectTasks.value = violations.filter(item => item?.reason === 'TASK_ACTIVE')
         }
-        if (failure.status === 409) {
+        if ([403, 404, 409].includes(failure.status)) {
           await loadProject(current.id)
-          projectStatusReason.value = reason
         }
       }
       throw failure
