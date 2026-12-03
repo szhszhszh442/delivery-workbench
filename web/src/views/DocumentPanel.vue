@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
-import { list, type Project, type ProjectMember } from '../api/directory'
+import { list, type Page, type Project, type ProjectMember } from '../api/directory'
 import DocumentTaskReferences from './DocumentTaskReferences.vue'
 import {
   documentKinds, documentsPath, type DocumentKind, type DocumentSummary, type ProjectDocument,
@@ -13,7 +13,11 @@ const props = defineProps<{ project: Project; members: ProjectMember[] }>()
 const emit = defineEmits<{ sessionExpired: []; checkAccess: []; openTask: [id: string] }>()
 const path = documentsPath(props.project.id)
 const command = createCommandSender()
-const entries = ref<DocumentSummary[]>([])
+const directory = ref<Page<DocumentSummary>>()
+const directoryRegion = ref<HTMLElement>()
+const requestedPage = ref(1)
+const directoryLoading = ref(false)
+const directoryError = ref('')
 const searchTitle = ref('')
 const searchKind = ref<DocumentKind | ''>('')
 const filters = ref({ title: '', kind: '' as DocumentKind | '' })
@@ -28,20 +32,21 @@ const error = ref('')
 const conflict = ref(false)
 const canEdit = computed(() => props.project.status === 'ACTIVE' && props.project.currentRole !== 'OBSERVER')
 const filtering = computed(() => Boolean(filters.value.title || filters.value.kind))
+const pageCount = computed(() => directory.value ? Math.max(1, Math.ceil(directory.value.total / directory.value.pageSize)) : 1)
 
-function handle(failure: unknown) {
+function handle(failure: unknown, feedback = error) {
   if (failure instanceof ApiError && failure.status === 401) {
     emit('sessionExpired')
   } else {
-    error.value = describeApiError(failure, '连接中断，请重试')
+    feedback.value = describeApiError(failure, '连接中断，请重试')
     if (failure instanceof ApiError && (failure.status === 403 || failure.status === 404)) emit('checkAccess')
   }
 }
 
-async function run(action: () => Promise<void>) {
+async function run(action: () => Promise<void>, clearError = true) {
   if (busy.value) return
   busy.value = true
-  error.value = ''
+  if (clearError) error.value = ''
   try {
     await action()
   } catch (failure) {
@@ -51,12 +56,30 @@ async function run(action: () => Promise<void>) {
   }
 }
 
-async function load(id?: string) {
+async function loadDirectory(page = requestedPage.value) {
   const query = new URLSearchParams()
   if (filters.value.title) query.set('q', filters.value.title)
   if (filters.value.kind) query.set('kind', filters.value.kind)
-  entries.value = await list<DocumentSummary>(query.size ? `${path}?${query}` : path)
-  if (!id) return
+  async function read(target: number) {
+    requestedPage.value = target
+    query.set('page', String(target))
+    return request<Page<DocumentSummary>>(`${path}?${query}`)
+  }
+  directoryLoading.value = true
+  try {
+    const result = await read(page)
+    const last = Math.max(1, Math.ceil(result.total / result.pageSize))
+    directory.value = result.page > last ? await read(last) : result
+    directoryError.value = ''
+  } catch (failure) {
+    if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) directory.value = undefined
+    handle(failure, directoryError)
+  } finally {
+    directoryLoading.value = false
+  }
+}
+
+async function loadDocument(id: string) {
   const [document, history] = await Promise.all([
     request<ProjectDocument>(`${path}/${id}`),
     list<RevisionSummary>(`${path}/${id}/revisions`),
@@ -66,14 +89,29 @@ async function load(id?: string) {
   preview.value = document.currentRevision
 }
 
+async function refresh(id = current.value?.id) {
+  await loadDirectory()
+  if (id) await loadDocument(id)
+}
+
 function searchDocuments(title: string, kind: DocumentKind | '') {
   return run(async () => {
     searchTitle.value = title.trim()
     searchKind.value = kind
+    if (searchTitle.value !== filters.value.title || kind !== filters.value.kind) {
+      directory.value = undefined
+      directoryError.value = ''
+    }
     filters.value = { title: searchTitle.value, kind }
-    entries.value = []
-    await load()
-  })
+    await loadDirectory(1)
+  }, false)
+}
+
+async function openDirectoryPage(page: number, event: MouseEvent) {
+  const hadFocus = document.activeElement === event.currentTarget
+  await run(() => loadDirectory(page), false)
+  await nextTick()
+  if (hadFocus && document.activeElement === document.body) directoryRegion.value?.focus()
 }
 
 function start(base?: ProjectDocument) {
@@ -114,7 +152,7 @@ function save() {
     current.value = result
     preview.value = result.currentRevision
     revisions.value = []
-    await load(result.id)
+    await refresh(result.id)
   })
 }
 
@@ -148,14 +186,14 @@ function editorName(id: string) {
   return props.members.find((member) => member.id === id)?.user.displayName ?? id
 }
 
-onMounted(() => run(load))
+onMounted(() => run(loadDirectory))
 </script>
 
 <template>
   <section class="documents" aria-labelledby="project-documents-title">
     <header>
       <h3 id="project-documents-title" class="visually-hidden">项目文档</h3>
-      <button type="button" :disabled="busy || !!draft" @click="run(() => load(current?.id))">刷新文档</button>
+      <button type="button" :disabled="busy || !!draft" @click="run(() => refresh())">刷新文档</button>
       <button v-if="canEdit" type="button" :disabled="busy || !!draft" @click="start()">新建文档</button>
     </header>
     <form class="choices filters" role="search" aria-label="搜索项目文档" @submit.prevent="searchDocuments(searchTitle, searchKind)">
@@ -170,13 +208,27 @@ onMounted(() => run(load))
       <button v-if="filtering" type="button" :disabled="busy || !!draft" @click="searchDocuments('', '')">清除搜索</button>
     </form>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
-    <p v-else-if="!entries.length && !draft && !busy">{{ filtering ? '没有符合筛选的文档。' : '暂无文档。' }}</p>
-    <ul v-if="entries.length" class="choices">
-      <li v-for="entry in entries" :key="entry.id">
-        <button type="button" :disabled="busy || !!draft" :aria-pressed="current?.id === entry.id"
-          @click="run(() => load(entry.id))">{{ entry.title }} · {{ documentKinds[entry.kind] }} · v{{ entry.revisionNo }}</button>
-      </li>
-    </ul>
+    <section ref="directoryRegion" aria-label="文档目录" tabindex="-1">
+      <div v-if="directoryError">
+        <p role="alert" class="error">{{ directoryError }}</p>
+        <button type="button" :disabled="busy || !!draft" @click="openDirectoryPage(requestedPage, $event)">重试读取文档目录</button>
+      </div>
+      <p v-if="directoryLoading" role="status">正在读取文档目录…</p>
+      <p v-else-if="directory && !directory.items.length && !directoryError && !draft">{{ filtering ? '没有符合筛选的文档。' : '暂无文档。' }}</p>
+      <ul v-if="directory?.items.length" class="choices" role="list">
+        <li v-for="entry in directory.items" :key="entry.id">
+          <button type="button" :disabled="busy || !!draft" :aria-pressed="current?.id === entry.id"
+            @click="run(() => loadDocument(entry.id))">{{ entry.title }} · {{ documentKinds[entry.kind] }} · v{{ entry.revisionNo }}</button>
+        </li>
+      </ul>
+      <div v-if="directory && pageCount > 1" class="choices" role="group" aria-label="文档目录分页">
+        <button type="button" aria-label="上一页文档" :disabled="busy || !!draft || directory.page <= 1"
+          @click="openDirectoryPage(directory.page - 1, $event)">上一页</button>
+        <span role="status">第 {{ directory.page }} / {{ pageCount }} 页</span>
+        <button type="button" aria-label="下一页文档" :disabled="busy || !!draft || directory.page >= pageCount"
+          @click="openDirectoryPage(directory.page + 1, $event)">下一页</button>
+      </div>
+    </section>
 
     <form v-if="draft" @submit.prevent="save">
       <fieldset :disabled="busy || !canEdit">
@@ -235,6 +287,8 @@ onMounted(() => run(load))
 header, .choices { display: flex; gap: 0.55rem; align-items: center; flex-wrap: wrap; }
 h3, h4 { margin: 0; }
 ul.choices { padding-left: 0; list-style: none; }
+.choices li { min-width: 0; max-width: 100%; }
+.choices li button { max-width: 100%; overflow-wrap: anywhere; text-align: start; }
 form, fieldset, label { display: grid; gap: 0.55rem; }
 fieldset { border: 1px solid #dce3ec; min-width: 0; }
 form { max-width: 42rem; }
