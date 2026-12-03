@@ -179,6 +179,12 @@ function chooseWorkspace(id: string) {
   })
 }
 
+function resetProjectStatusForm() {
+  projectStatusReason.value = ''
+  openProjectTasks.value = []
+  hasMoreActiveTasks.value = false
+}
+
 async function loadProject(id = projectId.value) {
   const read = ++projectRead
   if (project.value?.id !== id) {
@@ -186,9 +192,7 @@ async function loadProject(id = projectId.value) {
     projectMembers.value = []
     aiDraftsOpen.value = false
     projectMemberId.value = ''
-    openProjectTasks.value = []
-    hasMoreActiveTasks.value = false
-    projectStatusReason.value = ''
+    resetProjectStatusForm()
   }
   projectLoading.value = Boolean(id)
   projectError.value = ''
@@ -212,6 +216,7 @@ async function loadProject(id = projectId.value) {
       if (next) await selectWorkspace(next).catch(reportError)
     }
     if (read !== projectRead) return
+    if (project.value && project.value.status !== details.status) resetProjectStatusForm()
     project.value = details
     projects.value = projects.value.map(item => item.id === details.id ? details : item)
     if ('failure' in members) projectError.value = describeApiError(members.failure)
@@ -227,6 +232,7 @@ async function loadProject(id = projectId.value) {
       projectMembers.value = []
       drafts.clear()
       boardDraft.value = false
+      resetProjectStatusForm()
       projects.value = projects.value.filter((item) => item.id !== id)
       const projectQueries = { queryKey: taskKeys.project(props.user.id, id) }
       void cache.cancelQueries(projectQueries)
@@ -360,7 +366,7 @@ function changeProjectStatus(current: Project) {
       refreshTaskViews(result.id)
       if (projectId.value !== result.id) return
       if (project.value) project.value = applyStatus(project.value)
-      projectStatusReason.value = ''
+      resetProjectStatusForm()
       await loadProject(result.id)
     } catch (failure) {
       if (failure instanceof ApiError && projectId.value === current.id) {
