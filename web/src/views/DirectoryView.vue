@@ -384,12 +384,20 @@ function changeProjectStatus(current: Project) {
   })
 }
 
-function refreshMemberships() {
+function replaceMember<T extends ProjectMember | WorkspaceMember>(members: T[], updated: T) {
+  return members.map(member => member.id === updated.id && member.version < updated.version ? updated : member)
+}
+
+function refreshMemberships(updated?: ProjectMember | WorkspaceMember) {
+  if (updated) {
+    if ('workspaceMemberId' in updated) projectMembers.value = replaceMember(projectMembers.value, updated)
+    else workspaceMembers.value = replaceMember(workspaceMembers.value, updated)
+  }
   const workspaceId = workspace.value?.id
   const projectId = project.value?.id
   return run(async () => {
-    await refreshWorkspaces(workspaceId)
     if (projectId) await loadProject(projectId)
+    await refreshWorkspaces(workspaceId)
   })
 }
 function createWorkspace() {

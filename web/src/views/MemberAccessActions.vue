@@ -21,7 +21,12 @@ const props = defineProps<{
   manager: boolean
   self: boolean
 }>()
-const emit = defineEmits<{ changed: []; sessionExpired: []; focusTask: [id: string]; checkAccess: [] }>()
+const emit = defineEmits<{
+  changed: [member?: ProjectMember | WorkspaceMember]
+  sessionExpired: []
+  focusTask: [id: string]
+  checkAccess: []
+}>()
 const roles = computed(() => props.scope === 'project'
   ? [{ id: 'OWNER', label: '项目负责人' }, { id: 'CONTRIBUTOR', label: '执行成员' }, { id: 'OBSERVER', label: '观察成员' }]
   : [{ id: 'ADMIN', label: '空间管理员' }, { id: 'MEMBER', label: '空间成员' }])
@@ -114,23 +119,23 @@ function inspect() {
 
 function saveRole() {
   return run(async () => {
-    await command(memberPath.value, {
+    const member = await command<ProjectMember | WorkspaceMember>(memberPath.value, {
       expectedVersion: props.member.version,
       role: role.value,
       ...(props.scope === 'project' ? { reason: roleReason.value.trim() } : {}),
     }, 'PATCH')
-    emit('changed')
+    emit('changed', member)
   })
 }
 
 function remove() {
   return run(async () => {
-    await command(memberPath.value + '/remove', {
+    const member = await command<ProjectMember | WorkspaceMember>(memberPath.value + '/remove', {
       expectedVersion: props.member.version,
       reason: removalReason.value.trim(),
       mode: mode.value,
     })
-    emit('changed')
+    emit('changed', member)
   })
 }
 </script>
