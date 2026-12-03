@@ -7,6 +7,11 @@ spring:
   session:
     jdbc:
       initialize-schema: never
+  task:
+    scheduling:
+      pool:
+        # A waiting notification batch must leave a thread available for the AI trigger.
+        size: 2
   datasource:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
