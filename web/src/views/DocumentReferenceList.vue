@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ApiError, request } from '@/shared/api/http'
+import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { documentReferencePurposes, documentsPath, type DocumentReference, type Revision } from '../api/documents'
 import HandoverEvidence from './HandoverEvidence.vue'
 
@@ -10,7 +10,7 @@ const props = defineProps<{
   canRemove?: boolean
   disabled?: boolean
 }>()
-const emit = defineEmits<{ remove: [id: string]; sessionExpired: [] }>()
+const emit = defineEmits<{ remove: [id: string]; sessionExpired: []; checkAccess: [] }>()
 const preview = ref<{ refId: string; revision: Revision }>()
 const loading = ref(false)
 const error = ref('')
@@ -29,7 +29,10 @@ async function openReference(reference: DocumentReference) {
     preview.value = { refId: reference.id, revision }
   } catch (failure) {
     if (failure instanceof ApiError && failure.status === 401) emit('sessionExpired')
-    else error.value = failure instanceof ApiError ? failure.message : '无法读取该文档版本，请重试'
+    else {
+      error.value = describeApiError(failure, '无法读取该文档版本，请重试')
+      if (failure instanceof ApiError && [403, 404].includes(failure.status)) emit('checkAccess')
+    }
   } finally {
     loading.value = false
   }

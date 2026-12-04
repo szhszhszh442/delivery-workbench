@@ -353,7 +353,7 @@ watch([() => props.task, () => props.preferredSubmissionId], ([task, preferred],
             <h5>文档依据</h5>
             <DocumentReferenceList v-if="detail.scopeSnapshot.documentReferences?.length"
               :references="detail.scopeSnapshot.documentReferences" :project-id="projectId"
-              @session-expired="emit('sessionExpired')" />
+              @check-access="emit('checkAccess')" @session-expired="emit('sessionExpired')" />
             <p v-else>{{ detail.scopeSnapshot.documentReferences ? '提交时无文档依据。' : '这轮历史提交未记录文档依据。' }}</p>
           </div>
         </Disclosure>

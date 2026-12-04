@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Plus } from 'lucide-vue-next'
-import { ApiError, request } from '@/shared/api/http'
+import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
 import { documentReferencePurposes, type DocumentReference, type DocumentReferencePurpose } from '../api/documents'
 import type { Task } from '../api/tasks'
@@ -43,7 +43,10 @@ async function load() {
   } catch (failure) {
     if (read !== latestRead) return
     if (failure instanceof ApiError && failure.status === 401) emit('sessionExpired')
-    else readError.value = failure instanceof ApiError ? failure.message : '无法读取任务依据，请重试'
+    else {
+      readError.value = describeApiError(failure, '无法读取任务依据，请重试')
+      if (failure instanceof ApiError && [403, 404].includes(failure.status)) emit('checkAccess')
+    }
   } finally {
     if (read === latestRead) loading.value = false
   }
@@ -83,7 +86,8 @@ async function save() {
       emit('sessionExpired')
     } else {
       stale.value = failure instanceof ApiError && failure.code === 'VERSION_CONFLICT'
-      writeError.value = failure instanceof ApiError ? failure.message : '操作结果尚未确认，可用同样的内容重试'
+      writeError.value = describeApiError(failure, '操作结果尚未确认，可用同样的内容重试')
+      if (failure instanceof ApiError && [403, 404].includes(failure.status)) emit('checkAccess')
     }
   } finally {
     busy.value = false
@@ -111,7 +115,7 @@ watch(() => props.task, () => {
     <p v-else-if="references && !scopeReferences.length && !pending" class="empty">暂无文档依据。</p>
     <DocumentReferenceList v-if="scopeReferences.length" :references="scopeReferences" :project-id="projectId"
       :can-remove="canEdit && !pending" :disabled="disabled" @remove="chooseRemove"
-      @session-expired="emit('sessionExpired')" />
+      @check-access="emit('checkAccess')" @session-expired="emit('sessionExpired')" />
     <p v-if="writeError" class="error" role="alert">{{ writeError }}</p>
     <div v-if="stale">
       <p>已保留输入。载入最新任务后，请核对当前引用，再决定是否保存。</p>
@@ -143,7 +147,8 @@ watch(() => props.task, () => {
   </section>
   <section v-if="handovers.length" class="task-references" aria-label="已发布的接手说明">
     <h4>已发布的接手说明</h4>
-    <DocumentReferenceList :references="handovers" :project-id="projectId" @session-expired="emit('sessionExpired')" />
+    <DocumentReferenceList :references="handovers" :project-id="projectId"
+      @check-access="emit('checkAccess')" @session-expired="emit('sessionExpired')" />
   </section>
 </template>
 
