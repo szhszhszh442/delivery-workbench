@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
 import type { Task } from '../api/tasks'
@@ -25,7 +25,7 @@ interface ResolveBlocker {
 }
 
 const props = defineProps<{ task: Task; path: string; disabled: boolean }>()
-const emit = defineEmits<{ updated: [task?: Task]; sessionExpired: []; checkAccess: []; count: [open: number] }>()
+const emit = defineEmits<{ updated: [task?: Task]; sessionExpired: []; checkAccess: []; count: [open: number]; draftChange: [dirty: boolean] }>()
 const command = createCommandSender()
 const blockers = ref<Blocker[]>()
 const section = ref<HTMLElement>()
@@ -37,6 +37,10 @@ const readError = ref('')
 const conflict = ref(false)
 let pendingAdd: AddBlocker | undefined
 const pendingResolutions = ref<Record<string, ResolveBlocker>>({})
+const dirty = computed(() => props.task.allowedActions.includes('MANAGE_BLOCKERS') && Boolean(
+  reason.value.trim() || blockers.value?.some(blocker => pendingResolutions.value[blocker.id]
+    || (blocker.status === 'OPEN' && resolutions.value[blocker.id]?.trim())),
+))
 let refreshQueued = false
 async function load() {
   refreshQueued = false
@@ -136,6 +140,8 @@ watch([() => props.task.id, () => props.task.version], () => {
   else void run(load, true)
 }, { immediate: true })
 watch(blockers, (items) => { if (items) emit('count', items.filter((item) => item.status === 'OPEN').length) })
+watch(dirty, (value) => emit('draftChange', value), { immediate: true })
+onUnmounted(() => emit('draftChange', false))
 </script>
 
 <template>
