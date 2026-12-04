@@ -53,7 +53,7 @@ async function openReference(reference: DocumentReference) {
       <pre v-if="preview && preview.refId === reference.id">{{ preview.revision.contentMarkdown }}</pre>
       <HandoverEvidence v-if="preview?.refId === reference.id && reference.purpose === 'HANDOVER'"
         :path="`${documentsPath(projectId)}/${reference.documentId}/revisions/${reference.documentRevisionId}/handover-sources`"
-        @session-expired="emit('sessionExpired')" />
+        @check-access="emit('checkAccess')" @session-expired="emit('sessionExpired')" />
     </li>
   </ul>
 </template>

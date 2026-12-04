@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { handoverSourceBody, handoverSourceTitle, type CapturedSource, type PublishedHandoverSource } from '../api/ai'
-import { ApiError, request } from '@/shared/api/http'
+import { ApiError, describeApiError, request } from '@/shared/api/http'
 
 const props = defineProps<{ path: string }>()
-const emit = defineEmits<{ sessionExpired: [] }>()
+const emit = defineEmits<{ sessionExpired: []; checkAccess: [] }>()
 const sources = ref<PublishedHandoverSource[]>()
 const preview = ref<CapturedSource>()
 const loading = ref(false)
@@ -15,8 +15,10 @@ async function read(source?: PublishedHandoverSource) {
   if (loading.value) return
   error.value = ''
   const closing = source && preview.value?.ref === source.ref
-  preview.value = undefined
-  if (closing) return
+  if (closing) {
+    preview.value = undefined
+    return
+  }
 
   loading.value = true
   try {
@@ -27,7 +29,10 @@ async function read(source?: PublishedHandoverSource) {
     }
   } catch (failure) {
     if (failure instanceof ApiError && failure.status === 401) emit('sessionExpired')
-    else error.value = failure instanceof ApiError ? failure.message : '无法读取引用证据，请重试'
+    else {
+      error.value = describeApiError(failure, '无法读取引用证据，请重试')
+      if (failure instanceof ApiError && [403, 404].includes(failure.status)) emit('checkAccess')
+    }
   } finally {
     loading.value = false
   }
