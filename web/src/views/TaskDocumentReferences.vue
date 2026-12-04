@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { Plus } from 'lucide-vue-next'
 import { ApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
 import { documentReferencePurposes, type DocumentReference, type DocumentReferencePurpose } from '../api/documents'
@@ -98,16 +99,16 @@ watch(() => props.task, () => {
 
 <template>
   <section class="task-references">
-    <div class="actions">
+    <div class="section-heading">
       <h4>文档依据</h4>
-      <button v-if="canEdit && !pending" type="button" :disabled="disabled" @click="pending = { kind: 'add' }">
-        添加引用
+      <button v-if="canEdit && !pending" type="button" data-variant="quiet" :disabled="disabled" @click="pending = { kind: 'add' }">
+        <Plus :size="16" aria-hidden="true" />添加引用
       </button>
     </div>
     <p v-if="readError" role="alert" class="error">
       {{ readError }} <button type="button" :disabled="loading" @click="load">重试读取</button>
     </p>
-    <p v-else-if="references && !scopeReferences.length">暂无文档依据。</p>
+    <p v-else-if="references && !scopeReferences.length && !pending" class="empty">暂无文档依据。</p>
     <DocumentReferenceList v-if="scopeReferences.length" :references="scopeReferences" :project-id="projectId"
       :can-remove="canEdit && !pending" :disabled="disabled" @remove="chooseRemove"
       @session-expired="emit('sessionExpired')" />
@@ -131,11 +132,13 @@ watch(() => props.task, () => {
         <p v-else-if="removing">{{ removing.title }} · v{{ removing.revisionNo }}</p>
         <p v-else>该引用已移除。</p>
         <label>原因 <input v-model="reason" maxlength="500" required></label>
-        <button :disabled="!reason.trim() || (pending.kind === 'add' ? !revisionId : !removing)">
+      </fieldset>
+      <div class="form-actions">
+        <button data-variant="primary" :disabled="disabled || !canEdit || !reason.trim() || (pending.kind === 'add' ? !revisionId : !removing)">
           {{ pending.kind === 'add' ? '保存引用' : '确认移除' }}
         </button>
-      </fieldset>
-      <button type="button" :disabled="busy" @click="cancel">取消</button>
+        <button type="button" data-variant="quiet" :disabled="busy" @click="cancel">取消</button>
+      </div>
     </form>
   </section>
   <section v-if="handovers.length" class="task-references" aria-label="已发布的接手说明">
@@ -145,13 +148,16 @@ watch(() => props.task, () => {
 </template>
 
 <style scoped>
-.task-references { border-top: 1px solid #dce3ec; padding-top: 0.75rem; margin-block: 1rem; }
-.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.55rem; }
+.task-references { border-top: 1px solid var(--color-divider); padding-top: var(--space-4); margin-block: var(--space-4); }
+.section-heading, .form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.section-heading { justify-content: space-between; max-width: 36rem; }
 h4 { margin: 0; }
-form, fieldset, label { display: grid; gap: 0.55rem; }
-form { max-width: 36rem; }
-fieldset { border: 1px solid #dce3ec; min-width: 0; }
-button, input, select { font: inherit; padding: 0.45rem 0.65rem; }
-button { justify-self: start; }
-.error { color: #a02020; }
+form, fieldset, label { display: grid; min-width: 0; }
+form { max-width: 36rem; gap: var(--space-4); margin-top: var(--space-3); }
+fieldset { gap: var(--space-4); margin: 0; padding: 0; border: 0; }
+legend { padding: 0; margin-bottom: var(--space-3); font-weight: 600; }
+label { gap: var(--space-2); font-weight: 600; }
+label input, label select { width: 100%; min-width: 0; font-weight: 400; }
+.empty { color: var(--color-text-muted); }
+.error { color: var(--color-error); }
 </style>
