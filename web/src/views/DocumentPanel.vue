@@ -5,7 +5,7 @@ import { createCommandSender } from '@/shared/api/commands'
 import { list, type Page, type Project, type ProjectMember } from '../api/directory'
 import DocumentTaskReferences from './DocumentTaskReferences.vue'
 import {
-  documentKinds, documentsPath, type DocumentKind, type DocumentSummary, type ProjectDocument,
+  documentKinds, documentsPath, getProjectDocuments, type DocumentKind, type DocumentSummary, type ProjectDocument,
   type Revision, type RevisionSummary,
 } from '../api/documents'
 
@@ -67,13 +67,9 @@ async function run(action: () => Promise<void>, clearError = true) {
 }
 
 async function loadDirectory(page = requestedPage.value) {
-  const query = new URLSearchParams()
-  if (filters.value.title) query.set('q', filters.value.title)
-  if (filters.value.kind) query.set('kind', filters.value.kind)
   async function read(target: number) {
     requestedPage.value = target
-    query.set('page', String(target))
-    return request<Page<DocumentSummary>>(`${path}?${query}`)
+    return getProjectDocuments(props.project.id, target, filters.value.title, filters.value.kind)
   }
   directoryLoading.value = true
   try {

@@ -77,6 +77,13 @@ export function documentsPath(projectId: string) {
   return `/projects/${projectId}/documents`
 }
 
+export function getProjectDocuments(projectId: string, page: number, title = '', kind: DocumentKind | '' = '') {
+  const query = new URLSearchParams({ page: String(page) })
+  if (title) query.set('q', title)
+  if (kind) query.set('kind', kind)
+  return request<Page<DocumentSummary>>(`${documentsPath(projectId)}?${query}`)
+}
+
 export function getDocumentTasks(projectId: string, documentId: string, page: number, revisionId: string) {
   const query = new URLSearchParams({ page: String(page) })
   if (revisionId) query.set('revisionId', revisionId)
