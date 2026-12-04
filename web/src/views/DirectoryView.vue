@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { ChevronRight } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter, type RouteLocationNormalized } from 'vue-router'
@@ -117,9 +117,10 @@ const submissionId = computed(() => resourceId(route.query.submission))
 const hasDetail = computed(() => fullPage.value || Boolean(taskId.value))
 const projectLoading = ref(false)
 const projectError = ref('')
-const drafts = new Set<string>()
+const drafts = reactive(new Set<string>())
 const boardDraft = ref(false)
 const documentDraft = ref(false)
+const hasUnsavedDraft = computed(() => drafts.size > 0 || boardDraft.value || documentDraft.value)
 const relatedTasks = ref<{ id: string; section?: string; submission?: string }[]>([])
 let workspaceRead = 0
 let projectRead = 0
@@ -298,6 +299,17 @@ function confirmLeave(to: RouteLocationNormalized, from: RouteLocationNormalized
 }
 onBeforeRouteUpdate(confirmLeave)
 onBeforeRouteLeave(confirmLeave)
+
+function confirmUnload(event: BeforeUnloadEvent) {
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+watch(hasUnsavedDraft, (dirty) => {
+  if (dirty) window.addEventListener('beforeunload', confirmUnload)
+  else window.removeEventListener('beforeunload', confirmUnload)
+}, { immediate: true })
+onUnmounted(() => window.removeEventListener('beforeunload', confirmUnload))
 
 function markDraft(id: string, dirty: boolean) {
   if (dirty) drafts.add(id)
