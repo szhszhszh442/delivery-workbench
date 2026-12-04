@@ -82,6 +82,7 @@ const childForm = ref<HTMLFormElement>()
 const handoverOpen = ref(false)
 const openBlockers = ref<number>()
 const notesDirty = ref(false)
+const referenceDirty = ref(false)
 const checklistOpen = ref(false)
 const checklistDirty = ref(false)
 const checklistProgress = ref<string>()
@@ -99,7 +100,7 @@ const refreshing = computed(() => task.isFetching.value
 const hasSubmissions = computed(() => selected.value && (selected.value.submissionCount > 0
   || ['IN_PROGRESS', 'IN_REVIEW', 'DONE', 'CANCELLED'].includes(selected.value.status)))
 const dutyDirty = computed(() => Boolean(selected.value && dutyBase.value !== undefined))
-const dirty = computed(() => !hiddenForAccess.value && (notesDirty.value || checklistDirty.value || submissionDirty.value
+const dirty = computed(() => !hiddenForAccess.value && (notesDirty.value || referenceDirty.value || checklistDirty.value || submissionDirty.value
   || discussionDirty.value || editBase.value !== undefined || creating.value || dutyDirty.value))
 watch(dirty, (value) => emit('draftChange', props.taskId, value), { immediate: true })
 onUnmounted(() => emit('draftChange', props.taskId, false))
@@ -397,7 +398,8 @@ function createChild(current: Task) {
               </form>
             </div>
             <TaskDocumentReferences :task="selected" :project-id="project.id" :task-path="taskPath" :disabled="busy || stale"
-              @updated="changed()" @check-access="checkTaskAccess" @session-expired="emit('sessionExpired')" />
+              @draft-change="referenceDirty = $event" @updated="changed()" @check-access="checkTaskAccess"
+              @session-expired="emit('sessionExpired')" />
           </Disclosure>
 
           <Disclosure v-model:open="dependenciesOpen" title="依赖与阻碍"

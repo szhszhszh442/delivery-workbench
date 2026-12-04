@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { Plus } from 'lucide-vue-next'
 import { ApiError, describeApiError, request } from '@/shared/api/http'
 import { createCommandSender } from '@/shared/api/commands'
@@ -9,10 +9,11 @@ import DocumentReferenceList from './DocumentReferenceList.vue'
 import DocumentRevisionPicker from './DocumentRevisionPicker.vue'
 
 const props = defineProps<{ projectId: string; task: Task; taskPath: string; disabled: boolean }>()
-const emit = defineEmits<{ updated: []; sessionExpired: []; checkAccess: [] }>()
+const emit = defineEmits<{ updated: []; sessionExpired: []; checkAccess: []; draftChange: [dirty: boolean] }>()
 const command = createCommandSender()
 const path = `${props.taskPath}/document-references`
 const references = ref<DocumentReference[]>()
+const documentId = ref('')
 const revisionId = ref('')
 const purposes = ['BASIS', 'PLAN', 'DELIVERY'] as const satisfies readonly DocumentReferencePurpose[]
 const purpose = ref<(typeof purposes)[number]>('BASIS')
@@ -24,6 +25,11 @@ const stale = ref(false)
 const readError = ref('')
 const writeError = ref('')
 const canEdit = computed(() => props.task.allowedActions.includes('EDIT_DOCUMENT_REFERENCES'))
+const dirty = computed(() => {
+  if (!canEdit.value || !pending.value) return false
+  return Boolean(reason.value.trim() || (pending.value.kind === 'add'
+    && (documentId.value || revisionId.value || purpose.value !== 'BASIS')))
+})
 const disabled = computed(() => props.disabled || busy.value || loading.value || stale.value)
 const scopeReferences = computed(() => references.value?.filter(reference => reference.purpose !== 'HANDOVER') ?? [])
 const handovers = computed(() => references.value?.filter(reference => reference.purpose === 'HANDOVER') ?? [])
@@ -55,6 +61,7 @@ async function load() {
 function cancel() {
   pending.value = undefined
   reason.value = ''
+  documentId.value = ''
   revisionId.value = ''
   purpose.value = 'BASIS'
   writeError.value = ''
@@ -99,6 +106,8 @@ watch(() => props.task, () => {
   stale.value = false
   void load()
 }, { immediate: true })
+watch(dirty, (value) => emit('draftChange', value), { immediate: true })
+onUnmounted(() => emit('draftChange', false))
 </script>
 
 <template>
@@ -131,7 +140,7 @@ watch(() => props.task, () => {
             </select>
           </label>
           <DocumentRevisionPicker v-model="revisionId" :project-id="projectId" :disabled="disabled || !canEdit"
-            @check-access="emit('checkAccess')" @session-expired="emit('sessionExpired')" />
+            @document-selected="documentId = $event" @check-access="emit('checkAccess')" @session-expired="emit('sessionExpired')" />
         </template>
         <p v-else-if="removing">{{ removing.title }} · v{{ removing.revisionNo }}</p>
         <p v-else>该引用已移除。</p>
