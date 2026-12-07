@@ -494,6 +494,134 @@ class DirectoryFlowTests {
     }
 
     @Test
+    void completesWithoutAReviewerAndKeepsTheActualEvidence() throws Exception {
+        try (var owner = createAccount()) {
+            var space = data(owner.post("/workspaces", json.createObjectNode().put("name", "单人项目"), key()), 201);
+            var project = data(owner.post("/workspaces/" + space.get("id").asString() + "/projects",
+                    json.createObjectNode().put("name", "独立交付").put("goal", "完成任务"), key()), 201);
+            var projectId = Long.parseLong(project.get("id").asString());
+            var projectPath = "/projects/" + projectId;
+            var ready = newReadyTask(owner, projectPath);
+            var path = projectPath + "/tasks/" + taskId(ready);
+            var claimed = data(owner.post(path + "/claim", versionBody(taskVersion(ready)), key()), 200);
+            var active = data(owner.post(path + "/start", versionBody(taskVersion(claimed)), key()), 200);
+            var blocked = data(owner.post(path + "/blockers", versionBody(taskVersion(active))
+                    .put("severity", "HARD").put("reason", "等待资料"), key()), 201);
+            var blocker = blocked.get("blocker");
+            var blockedTask = blocked.get("task");
+            var completionKey = key();
+            assertBlockerViolation(owner.post(path + "/submissions",
+                    submissionInput(taskVersion(blockedTask), "交付材料"), completionKey), blocker);
+            assertThat(countForProject("task_submission", projectId)).isZero();
+            assertError(owner.get("/commands/" + completionKey), 404, "NOT_FOUND");
+
+            var resolved = data(owner.post(path + "/blockers/" + blocker.get("id").asString() + "/resolve",
+                    blockerResolution(taskVersion(blockedTask), 1, "资料已提供"), key()), 200).get("task");
+            var request = submissionInput(taskVersion(resolved), "交付材料");
+            assertError(owner.post(path + "/submissions", submissionInput(taskVersion(blockedTask), "旧版本"), key()),
+                    409, "VERSION_CONFLICT");
+            var response = owner.post(path + "/submissions", request, completionKey);
+            var completed = data(response, 201);
+            assertThat(completed.at("/task/status").asString()).isEqualTo("DONE");
+            assertThat(completed.at("/task/currentSubmissionId").isNull()).isTrue();
+            assertThat(completed.at("/submission/status").asString()).isEqualTo("COMPLETED");
+            assertThat(completed.at("/submission/reviewerSnapshotMemberId").isNull()).isTrue();
+            assertThat(completed.at("/submission/decision").isNull()).isTrue();
+            assertThat(completed.at("/submission/materials").size()).isEqualTo(2);
+            assertThat(completed.at("/submission/scopeSnapshot/acceptanceCriteria").size()).isEqualTo(1);
+            var submissionId = completed.at("/submission/id").asString();
+            assertThat(data(owner.get(path + "/submissions/" + submissionId), 200)).isEqualTo(completed.get("submission"));
+            var replay = owner.post(path + "/submissions", request, completionKey);
+            assertThat(data(replay, 201)).isEqualTo(completed);
+            assertThat(replay.body().get("replayed").asBoolean()).isTrue();
+            assertThat(countForProject("task_submission", projectId)).isEqualTo(1);
+            assertThat(countForProject("submission_material", projectId)).isEqualTo(2);
+            assertThat(countForProject("submission_decision", projectId)).isZero();
+            assertThat(activityForKey(completionKey, "SUBMISSION_COMPLETED").get("submissionStatus").asString())
+                    .isEqualTo("COMPLETED");
+        }
+    }
+
+    @Test
+    void directCompletionRequiresTheCurrentExecutorAndNotifiesTheCreator() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount(); var observer = createAccount()) {
+            var project = reviewProject(owner, executor);
+            addProjectMember(owner, project.workspacePath(), project.projectPath(), observer, "OBSERVER");
+            var ready = newReadyTask(owner, project.projectPath());
+            var path = taskPath(project, ready);
+            var assigned = data(owner.write("PUT", path + "/assignment", versionBody(taskVersion(ready))
+                    .put("assigneeMemberId", project.executorId()).putNull("reviewerMemberId"), key()), 200);
+            var active = data(executor.post(path + "/start", versionBody(taskVersion(assigned)), key()), 200);
+            var input = submissionInput(taskVersion(active), "成果正文");
+            assertError(owner.post(path + "/submissions", input, key()), 403, "FORBIDDEN");
+            assertError(observer.post(path + "/submissions", input, key()), 403, "FORBIDDEN");
+            var completed = data(executor.post(path + "/submissions", input, key()), 201);
+            assertThat(completed.at("/task/status").asString()).isEqualTo("DONE");
+            assertThat(data(observer.get(path + "/submissions/" + completed.at("/submission/id").asString()), 200))
+                    .isEqualTo(completed.get("submission"));
+            assertThat(countForProject("notification_delivery", project.projectId())).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void directCompletionChecksChildrenAndPrerequisites() throws Exception {
+        try (var owner = createAccount()) {
+            var space = data(owner.post("/workspaces", json.createObjectNode().put("name", "任务门槛"), key()), 201);
+            var project = data(owner.post("/workspaces/" + space.get("id").asString() + "/projects",
+                    json.createObjectNode().put("name", "独立交付").put("goal", "完成依赖"), key()), 201);
+            var projectPath = "/projects/" + project.get("id").asString();
+            var parent = newReadyTask(owner, projectPath);
+            var path = projectPath + "/tasks/" + taskId(parent);
+            var child = data(owner.post(projectPath + "/tasks", childInput(parent, "子任务"), key()), 201);
+            parent = data(owner.get(path), 200);
+            var predecessor = data(owner.post(projectPath + "/tasks", draftInput("前置任务"), key()), 201);
+            var relation = data(owner.post(path + "/relations", relationInput(parent, predecessor, "INCOMING"), key()), 201);
+            parent = relation.get("task");
+            predecessor = relation.get("otherTask");
+            var claimed = data(owner.post(path + "/claim", versionBody(taskVersion(parent)), key()), 200);
+            var active = data(owner.post(path + "/start", versionBody(taskVersion(claimed)), key()), 200);
+            var completionKey = key();
+            var input = submissionInput(taskVersion(active), "父任务成果");
+            var rejected = violations(owner.post(path + "/submissions", input, completionKey));
+            assertThat(rejected.size()).isEqualTo(2);
+            assertViolation(rejected.get(0), "CHILD_INCOMPLETE", child);
+            assertViolation(rejected.get(1), "PREDECESSOR_OPEN", predecessor);
+
+            completeDraftWithoutReviewer(owner, projectPath, child);
+            completeDraftWithoutReviewer(owner, projectPath, predecessor);
+            var completed = data(owner.post(path + "/submissions", input, completionKey), 201);
+            assertThat(completed.at("/task/status").asString()).isEqualTo("DONE");
+            assertThat(completed.at("/submission/scopeSnapshot/childTasks/0/status").asString()).isEqualTo("DONE");
+            assertThat(completed.at("/submission/scopeSnapshot/predecessors/0/status").asString()).isEqualTo("DONE");
+        }
+    }
+
+    @Test
+    void concurrentDirectCompletionsCreateOnlyOneResult() throws Exception {
+        try (var owner = createAccount(); var second = signIn(owner.login(), owner.password())) {
+            var space = data(owner.post("/workspaces", json.createObjectNode().put("name", "并发完成"), key()), 201);
+            var project = data(owner.post("/workspaces/" + space.get("id").asString() + "/projects",
+                    json.createObjectNode().put("name", "独立交付").put("goal", "完成任务"), key()), 201);
+            var projectId = Long.parseLong(project.get("id").asString());
+            var projectPath = "/projects/" + projectId;
+            var ready = newReadyTask(owner, projectPath);
+            var path = projectPath + "/tasks/" + taskId(ready);
+            var claimed = data(owner.post(path + "/claim", versionBody(taskVersion(ready)), key()), 200);
+            var active = data(owner.post(path + "/start", versionBody(taskVersion(claimed)), key()), 200);
+            var input = submissionInput(taskVersion(active), "并发结果");
+            var firstCommand = owner.commandRequest("POST", path + "/submissions", input, key());
+            var secondCommand = second.commandRequest("POST", path + "/submissions", input, key());
+            var results = race(() -> owner.send(firstCommand), () -> second.send(secondCommand));
+            assertThat(results.stream().map(Response::status).toList()).containsExactlyInAnyOrder(201, 409);
+            assertError(results.get(results.get(0).status() == 409 ? 0 : 1), 409, "VERSION_CONFLICT");
+            assertThat(countForProject("task_submission", projectId)).isEqualTo(1);
+            assertThat(countForProject("submission_material", projectId)).isEqualTo(2);
+            assertThat(countForProject("submission_decision", projectId)).isZero();
+            assertThat(data(owner.get(path), 200).get("status").asString()).isEqualTo("DONE");
+        }
+    }
+
+    @Test
     void reviewsTheCurrentRoundAndKeepsEarlierMaterialsAndReviewerSnapshots() throws Exception {
         try (var owner = createAccount(); var executor = createAccount(); var replacement = createAccount();
                 var reader = createAccount()) {
@@ -2767,10 +2895,17 @@ class DirectoryFlowTests {
         var assigned = data(owner.write("PUT", base + "/assignment", versionBody(taskVersion(task))
                 .put("assigneeMemberId", project.executorId()).putNull("reviewerMemberId"), key()), 200);
         var active = data(executor.post(base + "/start", versionBody(taskVersion(assigned)), key()), 200);
-        assertError(executor.post(base + "/submissions", submissionInput(taskVersion(active), "材料"), key()),
-                422, "PRECONDITION_FAILED");
         return data(owner.write("PUT", base + "/assignment", versionBody(taskVersion(active))
                 .put("assigneeMemberId", project.executorId()).put("reviewerMemberId", project.ownerId()), key()), 200);
+    }
+
+    private void completeDraftWithoutReviewer(Client owner, String projectPath, JsonNode draft) throws Exception {
+        var path = projectPath + "/tasks/" + taskId(draft);
+        var ready = data(owner.post(path + "/ready", versionBody(taskVersion(draft)), key()), 200);
+        var claimed = data(owner.post(path + "/claim", versionBody(taskVersion(ready)), key()), 200);
+        var active = data(owner.post(path + "/start", versionBody(taskVersion(claimed)), key()), 200);
+        assertThat(data(owner.post(path + "/submissions", submissionInput(taskVersion(active), "完成材料"), key()), 201)
+                .at("/task/status").asString()).isEqualTo("DONE");
     }
 
     private ObjectNode submissionInput(int version, String material) {

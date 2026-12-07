@@ -1,7 +1,7 @@
 import type { Task, TaskScope, TaskStatus } from './tasks'
 import type { DocumentReference } from './documents'
 
-export type SubmissionStatus = 'PENDING' | 'APPROVED' | 'RETURNED' | 'WITHDRAWN' | 'INVALIDATED'
+export type SubmissionStatus = 'PENDING' | 'APPROVED' | 'RETURNED' | 'WITHDRAWN' | 'INVALIDATED' | 'COMPLETED'
 export type MaterialKind = 'TEXT' | 'LINK' | 'DOCUMENT'
 
 export interface SubmissionSummary {
@@ -13,7 +13,7 @@ export interface SubmissionSummary {
 
 export interface Submission extends SubmissionSummary {
   submittedByMemberId: string
-  reviewerSnapshotMemberId: string
+  reviewerSnapshotMemberId: string | null
   scopeSnapshot: TaskScope & { documentReferences?: DocumentReference[]; childTasks?: SnapshotTask[]; predecessors?: SnapshotTask[] }
   materials: SubmissionMaterial[]
   decision: { reviewerMemberId: string; decision: 'APPROVE' | 'RETURN'; comment: string } | null
@@ -45,4 +45,5 @@ export const submissionStatusNames: Record<SubmissionStatus, string> = {
   RETURNED: '已退回',
   WITHDRAWN: '已撤回',
   INVALIDATED: '已失效',
+  COMPLETED: '已完成',
 }

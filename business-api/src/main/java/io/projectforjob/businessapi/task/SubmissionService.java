@@ -94,8 +94,8 @@ class SubmissionService {
                     }
 
                     var reviewer = task.reviewerMemberId();
-                    if (reviewer == null || reviewer.equals(access.memberId())
-                            || !directory.canTakeTaskRole(projectId, reviewer)) {
+                    if (reviewer != null && (reviewer.equals(access.memberId())
+                            || !directory.canTakeTaskRole(projectId, reviewer))) {
                         throw violation("请先分派有效的成果确认人", "REVIEWER_REQUIRED");
                     }
                     for (var material : input.materials()) {
@@ -111,16 +111,28 @@ class SubmissionService {
                     snapshot.set("documentReferences", json.valueToTree(references.scopeForTask(projectId, taskId)));
                     snapshot.set("childTasks", json.valueToTree(liveScope.childTasks()));
                     snapshot.set("predecessors", json.valueToTree(liveScope.predecessors()));
-                    submissions.create(projectId, taskId, sequence, access.memberId(), reviewer, version,
-                            json.writeValueAsString(snapshot), input.summary(), id);
+                    var snapshotJson = json.writeValueAsString(snapshot);
+                    if (reviewer == null) {
+                        submissions.createCompleted(projectId, taskId, sequence, access.memberId(), version,
+                                snapshotJson, input.summary(), id);
+                    } else {
+                        submissions.create(projectId, taskId, sequence, access.memberId(), reviewer, version,
+                                snapshotJson, input.summary(), id);
+                    }
                     int position = 0;
                     for (var material : input.materials()) {
                         submissions.addMaterial(projectId, id.getId(), material, position++);
                     }
-                    tasks.requireUpdated(submissions.enterReview(projectId, taskId, id.getId(), sequence,
-                            access.memberId(), version), projectId, taskId);
+                    if (reviewer == null) {
+                        tasks.requireUpdated(submissions.completeDirectly(projectId, taskId, sequence,
+                                access.memberId(), version), projectId, taskId);
+                    } else {
+                        tasks.requireUpdated(submissions.enterReview(projectId, taskId, id.getId(), sequence,
+                                access.memberId(), version), projectId, taskId);
+                    }
                     return recorded(actor, access, tasks.find(projectId, taskId), find(projectId, taskId, id.getId()),
-                            201, "SUBMISSION_CREATED", tasks.recipients(access, reviewer));
+                            201, reviewer == null ? "SUBMISSION_COMPLETED" : "SUBMISSION_CREATED",
+                            reviewer == null ? tasks.recipients(access, task.creatorMemberId()) : tasks.recipients(access, reviewer));
                 });
     }
 

@@ -14,6 +14,7 @@ let accessRevision = 0
 
 const kindLabels: Record<string, string> = {
   SUBMISSION_CREATED: '有成果待确认',
+  SUBMISSION_COMPLETED: '任务已完成',
   SUBMISSION_APPROVED: '成果已通过',
   SUBMISSION_RETURNED: '成果已退回',
   SUBMISSION_WITHDRAWN: '成果已撤回',

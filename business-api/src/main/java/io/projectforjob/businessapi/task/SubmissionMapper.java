@@ -79,6 +79,18 @@ interface SubmissionMapper {
             String scope, String summary, InsertId key);
 
     @Insert("""
+            INSERT INTO task_submission
+                (project_id, task_id, submission_no, submitted_by_member_id, assignee_snapshot_member_id,
+                 reviewer_snapshot_member_id, task_version_at_submit, scope_snapshot, summary, status,
+                 ended_at, ended_by_member_id)
+            VALUES (#{projectId}, #{taskId}, #{sequence}, #{memberId}, #{memberId}, NULL,
+                #{version}, #{scope}, #{summary}, 'COMPLETED', CURRENT_TIMESTAMP(3), #{memberId})
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "key.id")
+    void createCompleted(long projectId, long taskId, int sequence, long memberId, int version,
+            String scope, String summary, InsertId key);
+
+    @Insert("""
             INSERT INTO submission_material (project_id, submission_id, kind, label, body, url, document_revision_id, position)
             VALUES (#{projectId}, #{submissionId}, #{material.kind}, #{material.label},
                 #{material.body,jdbcType=LONGVARCHAR}, #{material.url,jdbcType=VARCHAR},
@@ -100,6 +112,15 @@ interface SubmissionMapper {
                 AND assignee_member_id = #{memberId} AND version = #{version}
             """)
     int enterReview(long projectId, long taskId, long submissionId, int sequence, long memberId, int version);
+
+    @Update("""
+            UPDATE task
+            SET status = 'DONE', submission_seq = #{sequence}, version = version + 1,
+                updated_at = CURRENT_TIMESTAMP(3)
+            WHERE project_id = #{projectId} AND id = #{taskId} AND status = 'IN_PROGRESS'
+                AND assignee_member_id = #{memberId} AND reviewer_member_id IS NULL AND version = #{version}
+            """)
+    int completeDirectly(long projectId, long taskId, int sequence, long memberId, int version);
 
     @Update("""
             UPDATE task_submission SET status = #{status}, ended_at = #{now}, ended_by_member_id = #{actor},

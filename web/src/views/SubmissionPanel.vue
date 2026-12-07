@@ -245,8 +245,8 @@ watch([() => props.task, () => props.preferredSubmissionId], ([task, preferred],
     </div>
 
     <form v-if="task.allowedActions.includes('SUBMIT')" class="form compose" @submit.prevent="submit">
-      <h3>提交成果</h3>
-      <p v-if="!task.reviewerMemberId">请先由项目管理员分派成果确认人。</p>
+      <h3>{{ task.reviewerMemberId ? '提交成果' : '完成任务' }}</h3>
+      <p v-if="!task.reviewerMemberId">提交后将保存成果并完成任务。</p>
       <label>成果说明 <textarea v-model="summary" rows="3" maxlength="60000" required></textarea></label>
       <fieldset v-for="(material, index) in materials" :key="material.key" class="form material-editor">
         <legend>材料 {{ index + 1 }}</legend>
@@ -272,7 +272,9 @@ watch([() => props.task, () => props.preferredSubmissionId], ([task, preferred],
           <Plus :size="16" aria-hidden="true" /> 添加材料
         </button>
         <button data-variant="primary"
-          :disabled="busy || conflict || !task.reviewerMemberId || materials.some((item) => !item.value.trim())">提交成果</button>
+          :disabled="busy || conflict || materials.some((item) => !item.value.trim())">
+          {{ task.reviewerMemberId ? '提交成果' : '完成任务' }}
+        </button>
       </div>
     </form>
 
@@ -337,7 +339,7 @@ watch([() => props.task, () => props.preferredSubmissionId], ([task, preferred],
           <div class="scope-content">
             <dl class="round-members">
               <div><dt>提交人</dt><dd>{{ memberName(detail.submittedByMemberId) }}</dd></div>
-              <div><dt>提交时确认人</dt><dd>{{ memberName(detail.reviewerSnapshotMemberId) }}</dd></div>
+              <div v-if="detail.reviewerSnapshotMemberId"><dt>提交时确认人</dt><dd>{{ memberName(detail.reviewerSnapshotMemberId) }}</dd></div>
             </dl>
             <h5>完成条件</h5>
             <ul v-if="detail.scopeSnapshot.acceptanceCriteria.length">
@@ -417,7 +419,7 @@ h5 { font-size: .875rem; font-weight: 650; }
   font-weight: 650;
   white-space: nowrap;
 }
-.result[data-status="APPROVED"] { color: var(--color-done); background: var(--color-done-bg); }
+.result[data-status="APPROVED"], .result[data-status="COMPLETED"] { color: var(--color-done); background: var(--color-done-bg); }
 .result[data-status="PENDING"], .result[data-status="RETURNED"] { color: var(--color-review); background: var(--color-review-bg); }
 .decision {
   display: flex;

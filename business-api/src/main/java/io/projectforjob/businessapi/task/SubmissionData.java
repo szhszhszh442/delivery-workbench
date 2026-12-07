@@ -58,12 +58,12 @@ final class SubmissionData {
     }
 
     record Row(long id, long taskId, int submissionNo, long submittedByMemberId, long assigneeSnapshotMemberId,
-            long reviewerSnapshotMemberId, int taskVersionAtSubmit, String scopeSnapshot, String summary,
+            Long reviewerSnapshotMemberId, int taskVersionAtSubmit, String scopeSnapshot, String summary,
             String status, LocalDateTime endedAt, Long endedByMemberId, String endReason, LocalDateTime createdAt) {
         Detail detail(JsonNode scope, List<Material> materials, Decision decision) {
             return new Detail(Long.toString(id), Long.toString(taskId), submissionNo, status, summary,
                     Long.toString(submittedByMemberId), Long.toString(assigneeSnapshotMemberId),
-                    Long.toString(reviewerSnapshotMemberId), taskVersionAtSubmit, scope, materials, decision,
+                    TaskData.stringId(reviewerSnapshotMemberId), taskVersionAtSubmit, scope, materials, decision,
                     endedAt == null ? null : endedAt.toInstant(UTC), TaskData.stringId(endedByMemberId), endReason,
                     createdAt.toInstant(UTC));
         }
