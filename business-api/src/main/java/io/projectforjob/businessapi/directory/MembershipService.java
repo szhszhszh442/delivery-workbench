@@ -145,7 +145,7 @@ class MembershipService {
                         throw ApiFailure.lastOwnerRequired(Map.of("projectIds", ownerBlocks));
                     }
                     if (!dutyBlocks.isEmpty()) {
-                        throw ApiFailure.precondition("请由相关项目负责人先移交未完成职责",
+                        throw ApiFailure.precondition("请由相关项目管理员先移交未完成职责",
                                 Map.of("reason", "OPEN_RESPONSIBILITIES", "projectIds", dutyBlocks));
                     }
 

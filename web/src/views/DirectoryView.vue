@@ -65,9 +65,9 @@ const command = createCommandSender()
 const roleNames = {
   ADMIN: '空间管理员',
   MEMBER: '空间成员',
-  OWNER: '项目负责人',
-  CONTRIBUTOR: '执行成员',
-  OBSERVER: '观察成员',
+  OWNER: '项目管理员',
+  CONTRIBUTOR: '项目成员',
+  OBSERVER: '仅查看',
 }
 const candidates = computed(() =>
   workspaceMembers.value.filter((member) =>
@@ -205,6 +205,7 @@ function clearProjectAccess(id: string) {
   projectMembers.value = []
   aiDraftsOpen.value = false
   projectMemberId.value = ''
+  projectRole.value = 'CONTRIBUTOR'
   drafts.clear()
   boardDraft.value = false
   documentDraft.value = false
@@ -220,6 +221,7 @@ async function loadProject(id = projectId.value) {
     projectMembers.value = []
     aiDraftsOpen.value = false
     projectMemberId.value = ''
+    projectRole.value = 'CONTRIBUTOR'
     resetProjectStatusForm()
   }
   projectLoading.value = Boolean(id)
@@ -502,6 +504,7 @@ function addProjectMember(projectId: string) {
     const path = `/projects/${projectId}/members`
     await command<ProjectMember>(path, { workspaceMemberId: projectMemberId.value, role: projectRole.value })
     projectMemberId.value = ''
+    projectRole.value = 'CONTRIBUTOR'
     projectMembers.value = await list<ProjectMember>(path)
   })
 }
@@ -685,12 +688,13 @@ function addProjectMember(projectId: string) {
               </select>
             </label>
             <label>项目角色
-              <select v-model="projectRole">
-                <option value="CONTRIBUTOR">执行成员</option>
-                <option value="OBSERVER">观察成员</option>
-                <option value="OWNER">项目负责人</option>
+              <select v-model="projectRole" aria-describedby="project-role-help">
+                <option value="CONTRIBUTOR">项目成员</option>
+                <option value="OBSERVER">仅查看</option>
+                <option value="OWNER">项目管理员</option>
               </select>
             </label>
+            <p id="project-role-help">仅查看成员可以查看项目，不能编辑或评论。</p>
             <button :disabled="busy || !candidates.length">添加到项目</button>
           </form>
         </section>

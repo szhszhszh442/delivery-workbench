@@ -28,7 +28,7 @@ const emit = defineEmits<{
   checkAccess: []
 }>()
 const roles = computed(() => props.scope === 'project'
-  ? [{ id: 'OWNER', label: '项目负责人' }, { id: 'CONTRIBUTOR', label: '执行成员' }, { id: 'OBSERVER', label: '观察成员' }]
+  ? [{ id: 'OWNER', label: '项目管理员' }, { id: 'CONTRIBUTOR', label: '项目成员' }, { id: 'OBSERVER', label: '仅查看' }]
   : [{ id: 'ADMIN', label: '空间管理员' }, { id: 'MEMBER', label: '空间成员' }])
 const memberPath = computed(() => `/${props.scope}s/${props.scopeId}/members/${props.member.id}`)
 const canChangeRole = computed(() => props.manager && props.member.status === 'ACTIVE')
@@ -155,7 +155,7 @@ function remove() {
             <span v-else>项目 ID {{ project.id }}</span>
           </li>
         </ul>
-        <p v-if="affectedProjectEntries.some(project => !project.name)">请联系无法打开的项目的负责人。</p>
+        <p v-if="affectedProjectEntries.some(project => !project.name)">请联系无法打开的项目的管理员。</p>
       </template>
       <button v-if="stale" type="button" :disabled="working" @click="emit('changed')">刷新成员资格</button>
       <div v-if="canViewDuties">
@@ -172,20 +172,21 @@ function remove() {
             <button type="button" @click="emit('focusTask', task.taskId)">打开任务</button>
           </li>
         </ul>
-        <p v-if="duties?.lastEffectiveOwner">这是当前唯一有效的项目负责人。</p>
+        <p v-if="duties?.lastEffectiveOwner">这是当前唯一有效的项目管理员。</p>
       </div>
 
       <form v-if="canChangeRole" @submit.prevent="saveRole">
         <label>新角色
-          <select v-model="role">
+          <select v-model="role" :aria-describedby="scope === 'project' ? `project-role-help-${member.id}` : undefined">
             <option v-for="option in roles" :key="option.id" :value="option.id">{{ option.label }}</option>
           </select>
         </label>
+        <p v-if="scope === 'project'" :id="`project-role-help-${member.id}`">仅查看成员可以查看项目，不能编辑或评论。</p>
         <label v-if="scope === 'project'">角色变更原因
           <input v-model="roleReason" required maxlength="60000">
         </label>
         <p v-if="role === 'OBSERVER' && member.role !== 'OBSERVER' && duties?.items.length">
-          降为观察成员后仍可查看项目。现有执行和确认职责会失效，需要负责人重新安排。
+          改为仅查看后，现有执行和确认职责会失效，需要项目管理员重新安排。
         </p>
         <button :disabled="working || stale || role === member.role">保存角色</button>
       </form>

@@ -246,7 +246,7 @@ watch([() => props.task, () => props.preferredSubmissionId], ([task, preferred],
 
     <form v-if="task.allowedActions.includes('SUBMIT')" class="form compose" @submit.prevent="submit">
       <h3>提交成果</h3>
-      <p v-if="!task.reviewerMemberId">请先由负责人分派成果确认人。</p>
+      <p v-if="!task.reviewerMemberId">请先由项目管理员分派成果确认人。</p>
       <label>成果说明 <textarea v-model="summary" rows="3" maxlength="60000" required></textarea></label>
       <fieldset v-for="(material, index) in materials" :key="material.key" class="form material-editor">
         <legend>材料 {{ index + 1 }}</legend>

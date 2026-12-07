@@ -193,7 +193,7 @@ class SubmissionService {
         var assignee = task.assigneeMemberId();
         if (assignee == null || assignee.equals(task.reviewerMemberId())
                 || !directory.canTakeTaskRole(task.projectId(), assignee)) {
-            throw violation("执行者已失效，请由负责人撤回后重新分派", "ASSIGNEE_INACTIVE");
+            throw violation("执行者已失效，请由项目管理员撤回后重新分派", "ASSIGNEE_INACTIVE");
         }
     }
 

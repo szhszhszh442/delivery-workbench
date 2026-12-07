@@ -470,7 +470,7 @@ class TaskService {
 
     private void requireEligible(long projectId, Long member, String field) {
         if (member != null && !directory.canTakeTaskRole(projectId, member)) {
-            throw ApiFailure.precondition("请选择本项目中有效的负责人或执行成员", Map.of("field", field));
+            throw ApiFailure.precondition("请选择本项目中有效的项目管理员或项目成员", Map.of("field", field));
         }
     }
 

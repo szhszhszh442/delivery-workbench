@@ -86,7 +86,7 @@ public final class ApiFailure extends RuntimeException {
 
     public static ApiFailure lastOwnerRequired(Map<String, ?> details) {
         return new ApiFailure(HttpStatus.UNPROCESSABLE_CONTENT, "LAST_OWNER_REQUIRED",
-                "项目须保留至少一名有效负责人", details);
+                "项目须保留至少一名有效管理员", details);
     }
 
     public static ApiFailure submissionStale(long taskId, int version, Long currentSubmissionId) {
