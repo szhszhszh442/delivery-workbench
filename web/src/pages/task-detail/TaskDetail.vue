@@ -73,7 +73,6 @@ const editScope = ref(emptyScope())
 const editReason = ref('')
 const dutyBase = ref<number>()
 const assignee = ref<string | null>(null)
-const reviewer = ref<string | null>(null)
 const assignmentReason = ref('')
 const questionsChecked = ref(false)
 const newScope = ref(emptyScope())
@@ -174,7 +173,6 @@ watch(selected, (current, previous) => {
   if (!current) return
   if (!dutyDirty.value) {
     assignee.value = current.assigneeMemberId
-    reviewer.value = current.reviewerMemberId
   }
   if (!previous) {
     if (props.section === 'blockers') focusBlocker()
@@ -264,7 +262,7 @@ function assign(current: Task) {
   return run(async () => {
     const updated = await command<Task>(`${taskPath}/assignment`, {
       expectedVersion: dutyBase.value ?? current.version,
-      assigneeMemberId: assignee.value, reviewerMemberId: reviewer.value, reason: assignmentReason.value.trim(),
+      assigneeMemberId: assignee.value, reviewerMemberId: null, reason: assignmentReason.value.trim(),
     }, 'PUT')
     dutyBase.value = undefined
     assignmentReason.value = ''
@@ -448,7 +446,6 @@ function createChild(current: Task) {
             <dl>
               <template v-if="!selected.allowedActions.includes('ASSIGN')">
                 <dt>执行者</dt><dd>{{ displayMember(selected.assigneeMemberId) }}<template v-if="invalidDuty(selected.assigneeMemberId)"> · 职责失效</template></dd>
-                <dt>确认人</dt><dd>{{ displayMember(selected.reviewerMemberId) }}<template v-if="invalidDuty(selected.reviewerMemberId)"> · 职责失效</template></dd>
               </template>
               <dt>任务版本</dt><dd>{{ selected.version }}</dd>
               <template v-if="selected.terminalReason">
@@ -460,16 +457,10 @@ function createChild(current: Task) {
             <p v-if="project.currentRole === 'OWNER' && selected.status === 'IN_REVIEW' && invalidDuty(selected.assigneeMemberId)">
               执行者的职责已失效。撤回本轮成果后可更换执行者。
             </p>
-            <form v-if="selected.allowedActions.includes('ASSIGN')" class="actions assignment" @submit.prevent="assign(selected)">
+            <form v-if="selected.allowedActions.includes('ASSIGN') && selected.status !== 'IN_REVIEW'" class="actions assignment" @submit.prevent="assign(selected)">
               <label>执行者
-                <select v-model="assignee" :disabled="selected.status === 'IN_REVIEW'" @change="dutyBase ??= selected.version">
+                <select v-model="assignee" @change="dutyBase ??= selected.version">
                   <option :value="null">未分派</option>
-                  <option v-for="member in eligible" :key="member.id" :value="member.id">{{ member.user.displayName }}</option>
-                </select>
-              </label>
-              <label>确认人
-                <select v-model="reviewer" @change="dutyBase ??= selected.version">
-                  <option v-if="selected.status !== 'IN_REVIEW'" :value="null">未分派</option>
                   <option v-for="member in eligible" :key="member.id" :value="member.id">{{ member.user.displayName }}</option>
                 </select>
               </label>

@@ -75,9 +75,10 @@ class SubmissionService {
         return detail(projectId, find(projectId, taskId, submissionId));
     }
 
-    Reply submit(String login, long projectId, long taskId, String key, int version, Input input) {
+    Reply submit(String login, long projectId, long taskId, String key, int version, Input input, boolean completeDirectly) {
         var actor = directory.user(login);
-        return commands.execute(actor, key, path(projectId, taskId), List.of(version, input),
+        var fields = completeDirectly ? List.of(version, input, "DIRECT") : List.of(version, input);
+        return commands.execute(actor, key, path(projectId, taskId), fields,
                 () -> {
                     var access = directory.lockProjectAccess(actor, projectId);
                     return new ReviewContext(access, tasks.find(projectId, taskId), null);
@@ -94,7 +95,8 @@ class SubmissionService {
                     }
 
                     var reviewer = task.reviewerMemberId();
-                    if (reviewer != null && (reviewer.equals(access.memberId())
+                    var direct = completeDirectly || reviewer == null;
+                    if (!direct && (reviewer.equals(access.memberId())
                             || !directory.canTakeTaskRole(projectId, reviewer))) {
                         throw violation("请先分派有效的成果确认人", "REVIEWER_REQUIRED");
                     }
@@ -112,7 +114,7 @@ class SubmissionService {
                     snapshot.set("childTasks", json.valueToTree(liveScope.childTasks()));
                     snapshot.set("predecessors", json.valueToTree(liveScope.predecessors()));
                     var snapshotJson = json.writeValueAsString(snapshot);
-                    if (reviewer == null) {
+                    if (direct) {
                         submissions.createCompleted(projectId, taskId, sequence, access.memberId(), version,
                                 snapshotJson, input.summary(), id);
                     } else {
@@ -123,7 +125,7 @@ class SubmissionService {
                     for (var material : input.materials()) {
                         submissions.addMaterial(projectId, id.getId(), material, position++);
                     }
-                    if (reviewer == null) {
+                    if (direct) {
                         tasks.requireUpdated(submissions.completeDirectly(projectId, taskId, sequence,
                                 access.memberId(), version), projectId, taskId);
                     } else {
@@ -131,8 +133,8 @@ class SubmissionService {
                                 access.memberId(), version), projectId, taskId);
                     }
                     return recorded(actor, access, tasks.find(projectId, taskId), find(projectId, taskId, id.getId()),
-                            201, reviewer == null ? "SUBMISSION_COMPLETED" : "SUBMISSION_CREATED",
-                            reviewer == null ? tasks.recipients(access, task.creatorMemberId()) : tasks.recipients(access, reviewer));
+                            201, direct ? "SUBMISSION_COMPLETED" : "SUBMISSION_CREATED",
+                            direct ? tasks.recipients(access, task.creatorMemberId()) : tasks.recipients(access, reviewer));
                 });
     }
 

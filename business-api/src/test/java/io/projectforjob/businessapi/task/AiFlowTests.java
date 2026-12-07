@@ -402,7 +402,7 @@ class AiFlowTests {
         jdbc.update("UPDATE task SET status = 'IN_PROGRESS', assignee_member_id = ?, reviewer_member_id = ?, version = 2 WHERE id = ?",
                 fixture.owner(), reviewer, target);
         var input = new SubmissionData.Input("完成邀请能力", List.of(new SubmissionData.MaterialInput("TEXT", "证明", "请求验证通过", null, null)));
-        assertThat(submissions.submit(owner, p, target, "submit", 2, input).httpStatus()).isEqualTo(201);
+        assertThat(submissions.submit(owner, p, target, "submit", 2, input, false).httpStatus()).isEqualTo(201);
         var snapshot = jdbc.queryForObject("SELECT scope_snapshot FROM task_submission WHERE project_id = ? AND task_id = ?", String.class, p, target);
         assertThat(json.readTree(snapshot).path("documentReferences")).isEmpty();
     }

@@ -187,12 +187,11 @@ class TaskService {
                 throw ApiFailure.alreadyAssigned(task.id(), task.assigneeMemberId(), task.version());
             }
             requireVersion(task, version);
-            if (Objects.equals(task.reviewerMemberId(), access.memberId())) {
-                throw ApiFailure.precondition("成果确认人不能领取同一任务", Map.of("field", "reviewerMemberId"));
-            }
             requireUpdated(tasks.claim(projectId, taskId, version, access.memberId()), projectId, taskId);
             return saved(actor, access, find(projectId, taskId), 200, "TASK_CLAIMED",
-                    json.createObjectNode().put("assigneeMemberId", Long.toString(access.memberId())));
+                    json.createObjectNode().put("assigneeMemberId", Long.toString(access.memberId()))
+                            .put("previousReviewerMemberId", Objects.equals(task.reviewerMemberId(), access.memberId())
+                                    ? stringId(task.reviewerMemberId()) : null));
         });
     }
 
@@ -317,7 +316,7 @@ class TaskService {
                 actions.add("EDIT_CHECKLIST");
             }
             if ("READY".equals(row.status()) && access.canWork()) {
-                if (row.assigneeMemberId() == null && !Objects.equals(row.reviewerMemberId(), access.memberId())) {
+                if (row.assigneeMemberId() == null) {
                     actions.add("CLAIM");
                 } else if (isCurrentExecutor(row, access)) {
                     actions.add("START");

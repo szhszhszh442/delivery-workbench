@@ -115,10 +115,10 @@ interface SubmissionMapper {
 
     @Update("""
             UPDATE task
-            SET status = 'DONE', submission_seq = #{sequence}, version = version + 1,
+            SET status = 'DONE', reviewer_member_id = NULL, submission_seq = #{sequence}, version = version + 1,
                 updated_at = CURRENT_TIMESTAMP(3)
             WHERE project_id = #{projectId} AND id = #{taskId} AND status = 'IN_PROGRESS'
-                AND assignee_member_id = #{memberId} AND reviewer_member_id IS NULL AND version = #{version}
+                AND assignee_member_id = #{memberId} AND version = #{version}
             """)
     int completeDirectly(long projectId, long taskId, int sequence, long memberId, int version);
 

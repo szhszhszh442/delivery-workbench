@@ -56,7 +56,11 @@ class SubmissionController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<?> submit(Authentication user, @PathVariable String projectId, @PathVariable String taskId,
             @RequestBody ObjectNode body, @RequestHeader(name = "Idempotency-Key", required = false) String key) {
-        fields(body, "expectedVersion", "summary", "materials");
+        fields(body, "expectedVersion", "summary", "materials", "completeDirectly");
+        var direct = body.get("completeDirectly");
+        if (direct != null && !direct.isBoolean()) {
+            throw ApiFailure.invalid();
+        }
         var materials = body.get("materials");
         if (materials == null || !materials.isArray() || materials.size() > 20) {
             throw ApiFailure.invalid();
@@ -72,7 +76,8 @@ class SubmissionController {
             parsed.add(material(material));
         }
         return submissions.submit(user.getName(), id(projectId), id(taskId), key, version(body),
-                new Input(requiredText(body.get("summary"), BODY_TEXT_LIMIT), parsed)).response();
+                new Input(requiredText(body.get("summary"), BODY_TEXT_LIMIT), parsed),
+                direct != null && direct.asBoolean()).response();
     }
 
     @PostMapping(path = "/{submissionId}/{action:approve|return|withdraw}", consumes = MediaType.APPLICATION_JSON_VALUE)

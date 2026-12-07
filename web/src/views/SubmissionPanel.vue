@@ -158,6 +158,7 @@ function submit() {
   return perform(() => command(path, {
     expectedVersion: props.task.version,
     summary: summary.value.trim(),
+    completeDirectly: true,
     materials: materials.value.map((item) => ({
       kind: item.kind,
       label: item.label.trim(),
@@ -245,8 +246,8 @@ watch([() => props.task, () => props.preferredSubmissionId], ([task, preferred],
     </div>
 
     <form v-if="task.allowedActions.includes('SUBMIT')" class="form compose" @submit.prevent="submit">
-      <h3>{{ task.reviewerMemberId ? '提交成果' : '完成任务' }}</h3>
-      <p v-if="!task.reviewerMemberId">提交后将保存成果并完成任务。</p>
+      <h3>完成任务</h3>
+      <p>提交后将保存成果并完成任务。</p>
       <label>成果说明 <textarea v-model="summary" rows="3" maxlength="60000" required></textarea></label>
       <fieldset v-for="(material, index) in materials" :key="material.key" class="form material-editor">
         <legend>材料 {{ index + 1 }}</legend>
@@ -273,7 +274,7 @@ watch([() => props.task, () => props.preferredSubmissionId], ([task, preferred],
         </button>
         <button data-variant="primary"
           :disabled="busy || conflict || materials.some((item) => !item.value.trim())">
-          {{ task.reviewerMemberId ? '提交成果' : '完成任务' }}
+          完成任务
         </button>
       </div>
     </form>

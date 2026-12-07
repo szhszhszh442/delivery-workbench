@@ -399,8 +399,7 @@ class DirectoryFlowTests {
             var body = json.createObjectNode().put("expectedVersion", version);
 
             assertThat(data(first.get(detail), 200).get("allowedActions").toString()).contains("CLAIM");
-            assertThat(data(owner.get(detail), 200).get("allowedActions").toString()).doesNotContain("CLAIM", "START");
-            assertError(owner.post(detail + "/claim", body, key()), 422, "PRECONDITION_FAILED");
+            assertThat(data(owner.get(detail), 200).get("allowedActions").toString()).contains("CLAIM").doesNotContain("START");
             assertError(observer.post(detail + "/claim", body, key()), 403, "FORBIDDEN");
             assertError(first.post(detail + "/start", body, key()), 403, "FORBIDDEN");
             assertError(first.post(detail + "/claim", body.deepCopy().put("expectedVersion", version - 1), key()),
@@ -560,6 +559,89 @@ class DirectoryFlowTests {
             assertThat(data(observer.get(path + "/submissions/" + completed.at("/submission/id").asString()), 200))
                     .isEqualTo(completed.get("submission"));
             assertThat(countForProject("notification_delivery", project.projectId())).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void completesAnAlreadyAssignedTaskEvenWhenTheOldReviewerLosesAccess() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount(); var reviewer = createAccount();
+                var observer = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var reviewerId = addProjectMember(owner, project.workspacePath(), project.projectPath(), reviewer, "CONTRIBUTOR");
+            addProjectMember(owner, project.workspacePath(), project.projectPath(), observer, "OBSERVER");
+            for (var revoke : List.of(false, true)) {
+                var active = startReviewTask(project, owner, executor);
+                var path = taskPath(project, active);
+                var assigned = data(owner.write("PUT", path + "/assignment", versionBody(taskVersion(active))
+                        .put("assigneeMemberId", project.executorId()).put("reviewerMemberId", reviewerId), key()), 200);
+                if (revoke) {
+                    data(owner.write("PATCH", project.projectPath() + "/members/" + reviewerId,
+                            versionBody(1).put("role", "OBSERVER").put("reason", "只保留查看"), key()), 200);
+                } else {
+                    var registered = data(owner.post(path + "/blockers", versionBody(taskVersion(assigned))
+                            .put("severity", "HARD").put("reason", "等待资料"), key()), 201);
+                    var blocker = registered.get("blocker");
+                    assigned = registered.get("task");
+                    assertBlockerViolation(executor.post(path + "/submissions",
+                            submissionInput(taskVersion(assigned), "受阻成果").put("completeDirectly", true), key()), blocker);
+                    assigned = data(owner.post(path + "/blockers/" + blocker.get("id").asString() + "/resolve",
+                            blockerResolution(taskVersion(assigned), 1, "资料已提供"), key()), 200).get("task");
+                }
+                var input = submissionInput(taskVersion(assigned), "无需确认的成果").put("completeDirectly", true);
+                assertError(owner.post(path + "/submissions", input, key()), 403, "FORBIDDEN");
+                assertError(observer.post(path + "/submissions", input, key()), 403, "FORBIDDEN");
+                assertError(executor.post(path + "/submissions", input.deepCopy()
+                        .put("expectedVersion", taskVersion(assigned) - 1), key()), 409, "VERSION_CONFLICT");
+                var completionKey = key();
+                var completed = data(executor.post(path + "/submissions", input, completionKey), 201);
+                assertThat(completed.at("/task/status").asString()).isEqualTo("DONE");
+                assertThat(completed.at("/task/reviewerMemberId").isNull()).isTrue();
+                assertThat(completed.at("/submission/reviewerSnapshotMemberId").isNull()).isTrue();
+                assertThat(completed.at("/submission/decision").isNull()).isTrue();
+                var replay = executor.post(path + "/submissions", input, completionKey);
+                assertThat(data(replay, 201)).isEqualTo(completed);
+                assertThat(replay.body().get("replayed").asBoolean()).isTrue();
+                assertError(executor.post(path + "/submissions", input.deepCopy().put("completeDirectly", false), completionKey),
+                        409, "IDEMPOTENCY_KEY_REUSED");
+            }
+            assertThat(countForProject("task_submission", project.projectId())).isEqualTo(2);
+            assertThat(countForProject("submission_decision", project.projectId())).isZero();
+        }
+    }
+
+    @Test
+    void oldReviewerCanClaimAnUnassignedTask() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var ready = newReadyTask(owner, project.projectPath());
+            var path = taskPath(project, ready);
+            var assigned = data(owner.write("PUT", path + "/assignment", versionBody(taskVersion(ready))
+                    .putNull("assigneeMemberId").put("reviewerMemberId", project.executorId()), key()), 200);
+            assertThat(data(executor.get(path), 200).get("allowedActions").toString()).contains("CLAIM");
+            var claimKey = key();
+            var claimed = data(executor.post(path + "/claim", versionBody(taskVersion(assigned)), claimKey), 200);
+            assertThat(claimed.get("assigneeMemberId").asString()).isEqualTo(project.executorId());
+            assertThat(claimed.get("reviewerMemberId").isNull()).isTrue();
+            assertThat(activityForKey(claimKey, "TASK_CLAIMED").get("previousReviewerMemberId").asString())
+                    .isEqualTo(project.executorId());
+        }
+    }
+
+    @Test
+    void competingDirectCompletionsWithAnOldReviewerRemainUnique() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount(); var second = signIn(executor.login(), executor.password())) {
+            var project = reviewProject(owner, executor);
+            var active = startReviewTask(project, owner, executor);
+            var path = taskPath(project, active);
+            var input = submissionInput(taskVersion(active), "并发完成").put("completeDirectly", true);
+            var firstCommand = executor.commandRequest("POST", path + "/submissions", input, key());
+            var secondCommand = second.commandRequest("POST", path + "/submissions", input, key());
+            var results = race(() -> executor.send(firstCommand), () -> second.send(secondCommand));
+            assertThat(results.stream().map(Response::status).toList()).containsExactlyInAnyOrder(201, 409);
+            assertError(results.get(results.get(0).status() == 409 ? 0 : 1), 409, "VERSION_CONFLICT");
+            assertThat(countForProject("task_submission", project.projectId())).isEqualTo(1);
+            assertThat(countForProject("submission_decision", project.projectId())).isZero();
+            assertThat(data(executor.get(path), 200).get("reviewerMemberId").isNull()).isTrue();
         }
     }
 

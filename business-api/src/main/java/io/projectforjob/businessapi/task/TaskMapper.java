@@ -150,10 +150,10 @@ interface TaskMapper {
 
     @Update("""
             UPDATE task SET assignee_member_id = #{memberId},
+                reviewer_member_id = CASE WHEN reviewer_member_id = #{memberId} THEN NULL ELSE reviewer_member_id END,
                 version = version + 1, updated_at = CURRENT_TIMESTAMP(3)
             WHERE project_id = #{projectId} AND id = #{taskId} AND status = 'READY'
               AND version = #{version} AND assignee_member_id IS NULL
-              AND (reviewer_member_id IS NULL OR reviewer_member_id <> #{memberId})
             """)
     int claim(long projectId, long taskId, int version, long memberId);
 
