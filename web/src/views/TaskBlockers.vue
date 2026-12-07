@@ -147,7 +147,7 @@ onUnmounted(() => emit('draftChange', false))
 <template>
   <section id="task-blockers" ref="section" class="blockers" tabindex="-1" aria-labelledby="blockers-title">
     <h4 id="blockers-title">任务阻碍</h4>
-    <p>未解决的硬阻碍会阻止提交和确认通过。</p>
+    <p>未解决的硬阻碍会阻止完成任务。</p>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <p v-if="conflict">阻碍列表已刷新，输入已保留。请核对最新状态后重试。</p>
     <div v-if="readError">

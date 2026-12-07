@@ -63,7 +63,7 @@ async function changeStatus() {
       </li>
     </ul>
     <form @submit.prevent="changeStatus">
-      <p v-if="action.path === 'cancel' && task.status === 'IN_REVIEW'">取消后，本轮待确认成果将失效。</p>
+      <p v-if="action.path === 'cancel' && task.status === 'IN_REVIEW'">取消后，本轮待处理成果将失效。</p>
       <label>{{ action.label }}原因 <input v-model="reason" maxlength="500" required></label>
       <label v-if="action.path === 'cancel' && !task.parentTaskId" class="checkbox">
         <input v-model="cancelChildren" type="checkbox"> 同时取消仍在推进的子任务

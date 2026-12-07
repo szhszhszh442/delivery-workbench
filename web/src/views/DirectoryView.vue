@@ -521,8 +521,7 @@ function addProjectMember(projectId: string) {
     <p v-if="error || logoutError" role="alert">{{ error || logoutError }}</p>
     <p v-if="busy" role="status">正在处理…</p>
 
-    <TaskDutyQueue v-if="route.name === 'work-review' || route.name === 'work-execution'" :key="route.name"
-      :responsibility="route.name === 'work-review' ? 'REVIEWER' : 'ASSIGNEE'" :user-id="user.id" :selected-id="taskId"
+    <TaskDutyQueue v-if="route.name === 'work-execution'" :user-id="user.id" :selected-id="taskId"
       @open-task="openDutyTask" @session-expired="emit('sessionExpired')" />
     <NotificationInbox v-else-if="route.name === 'notifications'" ref="notificationInbox" :disabled="busy"
       @open-task="openNotificationTask" @session-expired="emit('sessionExpired')" />

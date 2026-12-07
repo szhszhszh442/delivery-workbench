@@ -58,7 +58,7 @@ function selectWorkspace(event: Event) {
       <RouterLink :to="{ name: 'notifications' }" :data-active="route.name === 'notifications'">
         <Bell :size="17" aria-hidden="true" /><span>通知</span>
       </RouterLink>
-      <RouterLink :to="{ name: 'work-execution' }" :data-active="route.name === 'work-execution' || route.name === 'work-review'">
+      <RouterLink :to="{ name: 'work-execution' }" :data-active="route.name === 'work-execution'">
         <ClipboardList :size="17" aria-hidden="true" /><span>我的待办</span>
       </RouterLink>
     </div>

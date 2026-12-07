@@ -77,7 +77,7 @@ export const taskStatusNames: Record<TaskStatus, string> = {
   DRAFT: '待梳理',
   READY: '待开始',
   IN_PROGRESS: '进行中',
-  IN_REVIEW: '待确认',
+  IN_REVIEW: '待处理旧成果',
   DONE: '已完成',
   CANCELLED: '已取消',
 }

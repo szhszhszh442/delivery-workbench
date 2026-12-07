@@ -8,7 +8,9 @@ export default createRouter({
     { path: '/', redirect: { name: 'work-execution' } },
     { path: '/login', name: 'login', component: workbench },
     { path: '/my-work/execution', name: 'work-execution', component: workbench },
-    { path: '/my-work/review', name: 'work-review', component: workbench },
+    { path: '/my-work/review', redirect: to => ({
+      name: 'work-execution', query: { ...to.query, status: 'IN_REVIEW', page: undefined },
+    }) },
     { path: '/notifications', name: 'notifications', component: workbench },
     { path: '/workspaces', name: 'workspaces', component: workbench },
     { path: '/projects', name: 'projects', component: workbench },

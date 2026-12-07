@@ -40,7 +40,7 @@ export interface SubmissionResult {
 }
 
 export const submissionStatusNames: Record<SubmissionStatus, string> = {
-  PENDING: '待确认',
+  PENDING: '待处理',
   APPROVED: '已通过',
   RETURNED: '已退回',
   WITHDRAWN: '已撤回',

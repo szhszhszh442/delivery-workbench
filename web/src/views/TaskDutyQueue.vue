@@ -4,33 +4,29 @@ import { useQuery } from '@tanstack/vue-query'
 import { ClipboardList, RefreshCw } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, describeApiError } from '@/shared/api/http'
-import { getTaskDuties, taskStatusNames, type TaskDuty, type TaskResponsibility } from '@/api/tasks'
+import { getTaskDuties, taskStatusNames, type TaskDuty } from '@/api/tasks'
 import { taskKeys } from '@/features/tasks/queryKeys'
 import TaskStatusBadge from '@/features/tasks/TaskStatusBadge.vue'
 
-const props = defineProps<{ responsibility: TaskResponsibility; userId: string; selectedId?: string }>()
+const props = defineProps<{ userId: string; selectedId?: string }>()
 const emit = defineEmits<{ sessionExpired: []; openTask: [task: TaskDuty] }>()
 const route = useRoute()
 const router = useRouter()
-const executionStatuses = ['READY', 'IN_PROGRESS'] as const
-const executionStatus = computed(() => route.query.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : 'READY')
-const reviewing = computed(() => props.responsibility === 'REVIEWER')
-const title = computed(() => reviewing.value ? '待我确认' : '待我执行')
-const refreshLabel = computed(() => reviewing.value ? '刷新待确认任务' : '刷新待执行任务')
-const status = computed(() => reviewing.value ? 'IN_REVIEW' : executionStatus.value)
+const executionStatuses = ['READY', 'IN_PROGRESS', 'IN_REVIEW'] as const
+const executionStatus = computed(() => route.query.status === 'IN_PROGRESS' ? 'IN_PROGRESS'
+  : route.query.status === 'IN_REVIEW' ? 'IN_REVIEW' : 'READY')
 const requestedPage = computed(() => {
   const page = Number(typeof route.query.page === 'string' ? route.query.page : 1)
   return Number.isSafeInteger(page) && page > 0 && page <= 1_000_000 ? page : 1
 })
 
 const { data: page, error, isFetching, isPending, refetch } = useQuery({
-  queryKey: computed(() => [...taskKeys.duties(props.userId), props.responsibility, status.value, requestedPage.value]),
+  queryKey: computed(() => [...taskKeys.duties(props.userId), 'ASSIGNEE', executionStatus.value, requestedPage.value]),
   queryFn: async ({ signal }) => {
-    const duty = props.responsibility
-    const requestedStatus = status.value
-    const result = await getTaskDuties(requestedPage.value, duty, requestedStatus, signal)
+    const requestedStatus = executionStatus.value
+    const result = await getTaskDuties(requestedPage.value, 'ASSIGNEE', requestedStatus, signal)
     const last = Math.max(1, Math.ceil(result.total / result.pageSize))
-    return result.page > last ? getTaskDuties(last, duty, requestedStatus, signal) : result
+    return result.page > last ? getTaskDuties(last, 'ASSIGNEE', requestedStatus, signal) : result
   },
 })
 
@@ -55,15 +51,11 @@ function chooseStatus(value: (typeof executionStatuses)[number]) {
     <div class="queue-header">
       <h1 id="queue-title">我的待办</h1>
       <span class="scope-label">跨工作空间</span>
-      <button type="button" data-variant="quiet" :aria-label="refreshLabel" :title="refreshLabel" :disabled="isFetching" @click="refetch()">
+      <button type="button" data-variant="quiet" aria-label="刷新待执行任务" title="刷新待执行任务" :disabled="isFetching" @click="refetch()">
         <RefreshCw :size="16" aria-hidden="true" />
       </button>
     </div>
-    <nav class="duties" aria-label="工作职责">
-      <RouterLink :to="{ name: 'work-execution' }">待我执行</RouterLink>
-      <RouterLink :to="{ name: 'work-review' }">待我确认</RouterLink>
-    </nav>
-    <div v-if="!reviewing" role="group" aria-label="执行任务状态" class="actions status">
+    <div role="group" aria-label="执行任务状态" class="actions status">
       <button v-for="value in executionStatuses" :key="value" type="button"
         :aria-pressed="executionStatus === value" @click="chooseStatus(value)">{{ taskStatusNames[value] }}</button>
     </div>
@@ -72,13 +64,13 @@ function chooseStatus(value: (typeof executionStatuses)[number]) {
       <button type="button" @click="refetch()">重试读取</button>
     </div>
     <div v-if="isPending">
-      <p role="status" class="visually-hidden">正在读取{{ title }}的任务…</p>
+      <p role="status" class="visually-hidden">正在读取待执行任务…</p>
       <div v-for="row in 3" :key="row" class="skeleton" aria-hidden="true"></div>
     </div>
     <div v-if="page && !page.items.length" class="empty empty-queue">
       <span class="empty-mark"><ClipboardList :size="20" aria-hidden="true" /></span>
       <div>
-        <p>暂无{{ reviewing ? '待你确认' : taskStatusNames[executionStatus] }}的任务。</p>
+        <p>{{ executionStatus === 'IN_REVIEW' ? '暂无待处理的旧成果。' : `暂无${taskStatusNames[executionStatus]}的任务。` }}</p>
         <RouterLink :to="{ name: 'projects' }">查看当前空间的项目</RouterLink>
       </div>
     </div>
@@ -106,9 +98,6 @@ function chooseStatus(value: (typeof executionStatuses)[number]) {
 .queue-header button { margin-inline-start: auto; }
 .scope-label { color: var(--color-text-muted); font-size: .8125rem; }
 h1 { margin: 0; font-size: 1.5rem; }
-.duties { display: flex; border-radius: var(--radius-control); background: var(--color-surface); align-items: center; gap: var(--space-3); border-bottom: 1px solid var(--color-divider); margin-bottom: var(--space-4); }
-.duties a { display: inline-flex; align-items: center; min-height: 2.75rem; padding-inline: var(--space-2); text-decoration: none; color: var(--color-text-muted); border-bottom: 2px solid transparent; }
-.duties a.router-link-active { color: var(--color-accent); font-weight: 650; border-bottom-color: var(--color-accent); }
 .actions { flex-wrap: wrap; }
 .status { margin-block-end: var(--space-4); }
 .tasks { list-style: none; padding: 0; margin: 0; background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-overlay); }

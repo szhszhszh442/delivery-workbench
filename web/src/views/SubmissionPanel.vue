@@ -44,7 +44,6 @@ const history = ref<SubmissionSummary[]>([])
 const detail = ref<Submission>()
 const summary = ref('')
 const materials = ref<MaterialDraft[]>([materialDraft()])
-const opinion = ref('')
 const withdrawalReason = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -57,7 +56,7 @@ const roundHeading = ref<HTMLElement>()
 let focusSelectedRound = false
 const active = computed(() => detail.value?.status === 'PENDING'
   && detail.value.id === props.task.currentSubmissionId)
-const dirty = computed(() => Boolean(summary.value.trim() || opinion.value.trim() || withdrawalReason.value.trim()
+const dirty = computed(() => Boolean(summary.value.trim() || withdrawalReason.value.trim()
   || materials.value.some((item) => item.value.trim() || item.label.trim())))
 watch(dirty, (value) => emit('draftChange', value), { immediate: true })
 let latestRead = 0
@@ -73,10 +72,9 @@ function memberName(id: string) {
 
 function showSubmission(next: Submission | undefined) {
   if (next?.id !== detail.value?.id) {
-    opinion.value = ''
     withdrawalReason.value = ''
     preview.value = undefined
-    materialsOpen.value = next?.status === 'PENDING' && props.task.allowedActions.includes('APPROVE')
+    materialsOpen.value = next?.status === 'PENDING' && props.task.allowedActions.includes('COMPLETE')
   }
   detail.value = next
   if (focusSelectedRound && next) {
@@ -199,15 +197,13 @@ async function viewMaterial(material: SubmissionMaterial) {
   }
 }
 
-function finish(action: 'approve' | 'return' | 'withdraw' | 'complete') {
+function finish(action: 'withdraw' | 'complete') {
   const current = detail.value
   if (!current || !active.value) return
   return perform(() => command(`${path}/${current.id}/${action}`, {
     expectedVersion: props.task.version,
-    ...(action === 'withdraw' ? { reason: withdrawalReason.value.trim() }
-      : action === 'complete' ? {} : { comment: opinion.value.trim() }),
+    ...(action === 'withdraw' ? { reason: withdrawalReason.value.trim() } : {}),
   }), () => {
-    opinion.value = ''
     withdrawalReason.value = ''
   })
 }
@@ -369,13 +365,6 @@ watch([() => props.task, () => props.preferredSubmissionId], ([task, preferred],
       <div v-if="active && task.allowedActions.includes('COMPLETE')" class="form decision-form">
         <p>将保留原成果材料，并重新检查任务完成条件。</p>
         <button type="button" data-variant="primary" :disabled="busy || conflict" @click="finish('complete')">完成已有成果</button>
-      </div>
-      <div v-if="active && task.allowedActions.includes('APPROVE')" class="form decision-form">
-        <label>确认意见 <textarea v-model="opinion" rows="2" maxlength="60000"></textarea></label>
-        <div class="controls">
-          <button type="button" :disabled="busy || conflict || !opinion.trim()" @click="finish('return')">退回修改</button>
-          <button type="button" data-variant="primary" :disabled="busy || conflict" @click="finish('approve')">确认通过</button>
-        </div>
       </div>
       <form v-if="active && task.allowedActions.includes('WITHDRAW')" class="form decision-form" @submit.prevent="finish('withdraw')">
         <label>撤回原因 <input v-model="withdrawalReason" maxlength="60000" required></label>
