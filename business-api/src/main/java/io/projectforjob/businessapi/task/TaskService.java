@@ -326,6 +326,9 @@ class TaskService {
                 actions.add("SUBMIT");
             }
             if ("IN_REVIEW".equals(row.status())) {
+                if (isCurrentExecutor(row, access)) {
+                    actions.add("COMPLETE");
+                }
                 if (access.canWork() && Objects.equals(row.reviewerMemberId(), access.memberId())) {
                     actions.add("APPROVE");
                     actions.add("RETURN");

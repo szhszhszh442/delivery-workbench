@@ -80,13 +80,16 @@ class SubmissionController {
                 direct != null && direct.asBoolean()).response();
     }
 
-    @PostMapping(path = "/{submissionId}/{action:approve|return|withdraw}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(path = "/{submissionId}/{action:approve|return|withdraw|complete}", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<?> finish(Authentication user, @PathVariable String projectId, @PathVariable String taskId,
             @PathVariable String submissionId, @PathVariable String action, @RequestBody ObjectNode body,
             @RequestHeader(name = "Idempotency-Key", required = false) String key) {
         var decision = Action.valueOf(action.toUpperCase(Locale.ROOT));
         String note;
-        if (decision == Action.WITHDRAW) {
+        if (decision == Action.COMPLETE) {
+            fields(body, "expectedVersion");
+            note = "";
+        } else if (decision == Action.WITHDRAW) {
             fields(body, "expectedVersion", "reason");
             note = requiredText(body.get("reason"), BODY_TEXT_LIMIT);
         } else {

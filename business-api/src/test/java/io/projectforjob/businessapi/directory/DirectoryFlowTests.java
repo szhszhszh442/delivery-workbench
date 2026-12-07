@@ -704,6 +704,127 @@ class DirectoryFlowTests {
     }
 
     @Test
+    void completesLegacyPendingEvidenceWithoutCreatingAReviewDecision() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount(); var reviewer = createAccount();
+                var observer = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var reviewerId = addProjectMember(owner, project.workspacePath(), project.projectPath(), reviewer, "CONTRIBUTOR");
+            addProjectMember(owner, project.workspacePath(), project.projectPath(), observer, "OBSERVER");
+            var active = startReviewTask(project, owner, executor);
+            var path = taskPath(project, active);
+            var assigned = data(owner.write("PUT", path + "/assignment", versionBody(taskVersion(active))
+                    .put("assigneeMemberId", project.executorId()).put("reviewerMemberId", reviewerId), key()), 200);
+            var submitKey = key();
+            var submitInput = submissionInput(taskVersion(assigned), "原始交付材料");
+            var pending = data(executor.post(path + "/submissions", submitInput, submitKey), 201);
+            var submissionId = pending.at("/submission/id").asString();
+            var completionPath = path + "/submissions/" + submissionId + "/complete";
+            data(owner.write("PATCH", project.projectPath() + "/members/" + reviewerId,
+                    versionBody(1).put("role", "OBSERVER").put("reason", "只保留查看"), key()), 200);
+            var pendingTask = pending.get("task");
+            assertThat(data(executor.get(path), 200).get("allowedActions").toString()).contains("COMPLETE");
+            assertError(owner.post(completionPath, versionBody(taskVersion(pendingTask)), key()), 403, "FORBIDDEN");
+            assertError(reviewer.post(completionPath, versionBody(taskVersion(pendingTask)), key()), 403, "FORBIDDEN");
+            assertError(observer.post(completionPath, versionBody(taskVersion(pendingTask)), key()), 403, "FORBIDDEN");
+
+            var blocked = data(executor.post(path + "/blockers", versionBody(taskVersion(pendingTask))
+                    .put("severity", "HARD").put("reason", "仍需资料"), key()), 201);
+            var blocker = blocked.get("blocker");
+            var completionKey = key();
+            assertBlockerViolation(executor.post(completionPath, versionBody(taskVersion(blocked.get("task"))),
+                    completionKey), blocker);
+            var resolved = data(executor.post(path + "/blockers/" + blocker.get("id").asString() + "/resolve",
+                    blockerResolution(taskVersion(blocked.get("task")), 1, "资料已提供"), key()), 200).get("task");
+            assertError(executor.post(completionPath, versionBody(taskVersion(pendingTask)), key()), 409, "VERSION_CONFLICT");
+            var completionInput = versionBody(taskVersion(resolved));
+            var completed = data(executor.post(completionPath, completionInput, completionKey), 200);
+            assertThat(completed.at("/task/status").asString()).isEqualTo("DONE");
+            assertThat(completed.at("/task/currentSubmissionId").isNull()).isTrue();
+            assertThat(completed.at("/task/reviewerMemberId").isNull()).isTrue();
+            assertThat(completed.at("/submission/id").asString()).isEqualTo(submissionId);
+            assertThat(completed.at("/submission/status").asString()).isEqualTo("COMPLETED");
+            assertThat(completed.at("/submission/submittedByMemberId").asString()).isEqualTo(project.executorId());
+            assertThat(completed.at("/submission/endedByMemberId").asString()).isEqualTo(project.executorId());
+            assertThat(completed.at("/submission/reviewerSnapshotMemberId").asString()).isEqualTo(reviewerId);
+            assertThat(completed.at("/submission/materials")).isEqualTo(pending.at("/submission/materials"));
+            assertThat(completed.at("/submission/scopeSnapshot")).isEqualTo(pending.at("/submission/scopeSnapshot"));
+            assertThat(completed.at("/submission/decision").isNull()).isTrue();
+            assertThat(countForProject("task_submission", project.projectId())).isEqualTo(1);
+            assertThat(countForProject("submission_decision", project.projectId())).isZero();
+            assertThat(activityForKey(completionKey, "SUBMISSION_COMPLETED").get("submissionId").asString())
+                    .isEqualTo(submissionId);
+            var replay = executor.post(completionPath, completionInput, completionKey);
+            assertThat(data(replay, 200)).isEqualTo(completed);
+            assertThat(replay.body().get("replayed").asBoolean()).isTrue();
+            var oldReplay = executor.post(path + "/submissions", submitInput, submitKey);
+            assertThat(data(oldReplay, 201)).isEqualTo(pending);
+            assertThat(oldReplay.body().get("replayed").asBoolean()).isTrue();
+            assertError(executor.post(completionPath, completionInput, key()), 409, "SUBMISSION_STALE");
+        }
+    }
+
+    @Test
+    void legacyCompletionAndWithdrawalCanOnlyEndTheRoundOnce() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var active = startReviewTask(project, owner, executor);
+            var path = taskPath(project, active);
+            var pending = data(executor.post(path + "/submissions", submissionInput(taskVersion(active), "旧成果"), key()), 201);
+            var round = path + "/submissions/" + pending.at("/submission/id").asString();
+            var version = taskVersion(pending.get("task"));
+            var complete = executor.commandRequest("POST", round + "/complete", versionBody(version), key());
+            var withdraw = owner.commandRequest("POST", round + "/withdraw", versionBody(version).put("reason", "调整材料"), key());
+            var results = race(() -> executor.send(complete), () -> owner.send(withdraw));
+            assertThat(results.stream().map(Response::status).toList()).containsExactlyInAnyOrder(200, 409);
+            assertError(results.get(results.get(0).status() == 409 ? 0 : 1), 409, "SUBMISSION_STALE");
+            var finalRound = data(executor.get(round), 200);
+            assertThat(finalRound.get("status").asString()).isIn("COMPLETED", "WITHDRAWN");
+            assertThat(finalRound.get("decision").isNull()).isTrue();
+            assertThat(countForProject("task_submission", project.projectId())).isEqualTo(1);
+            assertThat(countForProject("submission_decision", project.projectId())).isZero();
+        }
+    }
+
+    @Test
+    void legacyCompletionRechecksReopenedChildrenAndPrerequisites() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var parent = startReviewTask(project, owner, executor);
+            var parentPath = taskPath(project, parent);
+            var child = data(owner.post(project.projectPath() + "/tasks", childInput(parent, "子任务"), key()), 201);
+            parent = data(owner.get(parentPath), 200);
+            var predecessor = data(owner.post(project.projectPath() + "/tasks", draftInput("前置任务"), key()), 201);
+            var relation = data(owner.post(parentPath + "/relations", relationInput(parent, predecessor, "INCOMING"), key()), 201);
+            parent = relation.get("task");
+            predecessor = relation.get("otherTask");
+            completeDraftWithoutReviewer(owner, project.projectPath(), child);
+            completeDraftWithoutReviewer(owner, project.projectPath(), predecessor);
+            var doneChild = data(owner.get(taskPath(project, child)), 200);
+            var donePredecessor = data(owner.get(taskPath(project, predecessor)), 200);
+            var pending = data(executor.post(parentPath + "/submissions", submissionInput(taskVersion(parent), "原成果"), key()), 201);
+            var round = parentPath + "/submissions/" + pending.at("/submission/id").asString();
+            var reopenedChild = data(owner.post(taskPath(project, doneChild) + "/reopen",
+                    versionBody(taskVersion(doneChild)).put("reason", "补充子任务"), key()), 200);
+            var reopenedPredecessor = data(owner.post(taskPath(project, donePredecessor) + "/reopen",
+                    versionBody(taskVersion(donePredecessor)).put("reason", "补充前置任务"), key()), 200);
+            var completionKey = key();
+            var input = versionBody(taskVersion(pending.get("task")));
+            var rejected = violations(executor.post(round + "/complete", input, completionKey));
+            assertThat(rejected.size()).isEqualTo(2);
+            assertViolation(rejected.get(0), "CHILD_INCOMPLETE", reopenedChild);
+            assertViolation(rejected.get(1), "PREDECESSOR_OPEN", reopenedPredecessor);
+            for (var reopened : List.of(reopenedChild, reopenedPredecessor)) {
+                var path = taskPath(project, reopened);
+                var active = data(owner.post(path + "/start", versionBody(taskVersion(reopened)), key()), 200);
+                data(owner.post(path + "/submissions", submissionInput(taskVersion(active), "补充材料"), key()), 201);
+            }
+            var completed = data(executor.post(round + "/complete", input, completionKey), 200);
+            assertThat(completed.at("/task/status").asString()).isEqualTo("DONE");
+            assertThat(completed.at("/submission/scopeSnapshot")).isEqualTo(pending.at("/submission/scopeSnapshot"));
+        }
+    }
+
+    @Test
     void reviewsTheCurrentRoundAndKeepsEarlierMaterialsAndReviewerSnapshots() throws Exception {
         try (var owner = createAccount(); var executor = createAccount(); var replacement = createAccount();
                 var reader = createAccount()) {

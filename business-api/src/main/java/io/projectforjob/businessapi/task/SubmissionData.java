@@ -18,7 +18,8 @@ final class SubmissionData {
     enum Action {
         APPROVE("APPROVED", "DONE", "SUBMISSION_APPROVED"),
         RETURN("RETURNED", "IN_PROGRESS", "SUBMISSION_RETURNED"),
-        WITHDRAW("WITHDRAWN", "IN_PROGRESS", "SUBMISSION_WITHDRAWN");
+        WITHDRAW("WITHDRAWN", "IN_PROGRESS", "SUBMISSION_WITHDRAWN"),
+        COMPLETE("COMPLETED", "DONE", "SUBMISSION_COMPLETED");
 
         final String submissionStatus;
         final String taskStatus;

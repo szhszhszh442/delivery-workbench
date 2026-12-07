@@ -327,6 +327,8 @@ function createChild(current: Task) {
             data-variant="primary" @click="advance(selected, 'start')">开始执行</button>
           <button v-if="tab !== 'submissions' && selected.allowedActions.includes('SUBMIT')" type="button"
             data-variant="primary" @click="emit('locate', 'submissions')">填写成果</button>
+          <button v-if="tab !== 'submissions' && selected.allowedActions.includes('COMPLETE')" type="button"
+            data-variant="primary" @click="emit('locate', 'submissions', selected.currentSubmissionId ?? undefined)">完成已有成果</button>
           <button v-if="tab !== 'submissions' && selected.allowedActions.includes('APPROVE')" type="button"
             data-variant="primary" @click="emit('locate', 'submissions', selected.currentSubmissionId ?? undefined)">审阅本轮成果</button>
         </div>

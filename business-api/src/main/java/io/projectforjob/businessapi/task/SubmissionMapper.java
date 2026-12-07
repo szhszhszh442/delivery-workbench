@@ -140,6 +140,15 @@ interface SubmissionMapper {
     int finishReview(long projectId, long taskId, long submissionId, String status, LocalDateTime now, int version,
             Long reviewer);
 
+    @Update("""
+            UPDATE task
+            SET status = 'DONE', current_submission_id = NULL, reviewer_member_id = NULL,
+                version = version + 1, updated_at = #{now}
+            WHERE project_id = #{projectId} AND id = #{taskId} AND status = 'IN_REVIEW'
+                AND current_submission_id = #{submissionId} AND assignee_member_id = #{memberId} AND version = #{version}
+            """)
+    int completePending(long projectId, long taskId, long submissionId, long memberId, LocalDateTime now, int version);
+
     @Insert("""
             INSERT INTO notification_delivery (project_id, event_id, recipient_member_ids, status)
             VALUES (#{projectId}, #{eventId}, #{recipients}, 'PENDING')

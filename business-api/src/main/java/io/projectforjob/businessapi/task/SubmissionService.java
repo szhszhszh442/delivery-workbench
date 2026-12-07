@@ -155,8 +155,9 @@ class SubmissionService {
         var projectId = access.projectId();
         var submission = context.submission();
         var withdrawal = action == Action.WITHDRAW;
+        var direct = action == Action.COMPLETE;
         tasks.requireActive(access);
-        requireFinishRole(task, access, withdrawal);
+        requireFinishRole(task, access, action);
 
         if (!Objects.equals(task.currentSubmissionId(), submission.id())) {
             throw ApiFailure.submissionStale(task.id(), task.version(), task.currentSubmissionId());
@@ -166,35 +167,42 @@ class SubmissionService {
             throw new IllegalStateException("Current task submission is not awaiting review");
         }
 
-        if (!withdrawal) {
+        if (!withdrawal && !direct) {
             requireEffectiveExecutor(task);
-            if (action == Action.APPROVE) {
-                if (submission.summary().isBlank() || submissions.materials(projectId, submission.id()).isEmpty()) {
-                    throw violation("成果材料不完整", "MATERIAL_INVALID");
-                }
-                requireLiveScope(projectId, task.id());
+        }
+        if (action == Action.APPROVE || direct) {
+            if (submission.summary().isBlank() || submissions.materials(projectId, submission.id()).isEmpty()) {
+                throw violation("成果材料不完整", "MATERIAL_INVALID");
             }
+            requireLiveScope(projectId, task.id());
         }
 
         var now = LocalDateTime.now(UTC).truncatedTo(ChronoUnit.MILLIS);
-        if (!withdrawal) {
+        if (!withdrawal && !direct) {
             submissions.recordDecision(projectId, submission.id(), access.memberId(), action.name(), note, now);
         }
         if (submissions.finishSubmission(projectId, task.id(), submission.id(), action.submissionStatus, now,
                 access.memberId(), withdrawal ? note : null) != 1) {
             throw new IllegalStateException("Could not finish the current submission");
         }
-        tasks.requireUpdated(submissions.finishReview(projectId, task.id(), submission.id(), action.taskStatus,
-                now, version, withdrawal ? null : access.memberId()), projectId, task.id());
-        var recipients = withdrawal
-                ? tasks.recipients(access, task.reviewerMemberId(), task.assigneeMemberId())
+        var updated = direct
+                ? submissions.completePending(projectId, task.id(), submission.id(), access.memberId(), now, version)
+                : submissions.finishReview(projectId, task.id(), submission.id(), action.taskStatus,
+                        now, version, withdrawal ? null : access.memberId());
+        tasks.requireUpdated(updated, projectId, task.id());
+        var recipients = direct ? tasks.recipients(access, task.creatorMemberId())
+                : withdrawal ? tasks.recipients(access, task.reviewerMemberId(), task.assigneeMemberId())
                 : tasks.recipients(access, task.assigneeMemberId());
         return recorded(actor, access, tasks.find(projectId, task.id()), find(projectId, task.id(), submission.id()),
                 200, action.event, recipients);
     }
 
-    private void requireFinishRole(TaskData.Row task, ProjectAccess access, boolean withdrawal) {
-        if (withdrawal) {
+    private void requireFinishRole(TaskData.Row task, ProjectAccess access, Action action) {
+        if (action == Action.COMPLETE) {
+            if (!tasks.isCurrentExecutor(task, access)) {
+                throw ApiFailure.forbidden();
+            }
+        } else if (action == Action.WITHDRAW) {
             if (!access.owner() && !tasks.isCurrentExecutor(task, access)) {
                 throw ApiFailure.forbidden();
             }

@@ -199,12 +199,13 @@ async function viewMaterial(material: SubmissionMaterial) {
   }
 }
 
-function finish(action: 'approve' | 'return' | 'withdraw') {
+function finish(action: 'approve' | 'return' | 'withdraw' | 'complete') {
   const current = detail.value
   if (!current || !active.value) return
   return perform(() => command(`${path}/${current.id}/${action}`, {
     expectedVersion: props.task.version,
-    ...(action === 'withdraw' ? { reason: withdrawalReason.value.trim() } : { comment: opinion.value.trim() }),
+    ...(action === 'withdraw' ? { reason: withdrawalReason.value.trim() }
+      : action === 'complete' ? {} : { comment: opinion.value.trim() }),
   }), () => {
     opinion.value = ''
     withdrawalReason.value = ''
@@ -289,6 +290,9 @@ watch([() => props.task, () => props.preferredSubmissionId], ([task, preferred],
         <span class="result" :data-status="detail.status">{{ submissionStatusNames[detail.status] }}</span>
       </header>
       <p class="round-summary">{{ detail.summary }}</p>
+      <p v-if="detail.status === 'COMPLETED' && detail.endedByMemberId" class="completion-actor">
+        {{ memberName(detail.endedByMemberId) }}完成了任务
+      </p>
       <div v-if="detail.decision || detail.endReason" class="decision" :data-status="detail.status">
         <MessageSquareText :size="18" aria-hidden="true" />
         <div v-if="detail.decision">
@@ -362,6 +366,10 @@ watch([() => props.task, () => props.preferredSubmissionId], ([task, preferred],
         </Disclosure>
       </div>
 
+      <div v-if="active && task.allowedActions.includes('COMPLETE')" class="form decision-form">
+        <p>将保留原成果材料，并重新检查任务完成条件。</p>
+        <button type="button" data-variant="primary" :disabled="busy || conflict" @click="finish('complete')">完成已有成果</button>
+      </div>
       <div v-if="active && task.allowedActions.includes('APPROVE')" class="form decision-form">
         <label>确认意见 <textarea v-model="opinion" rows="2" maxlength="60000"></textarea></label>
         <div class="controls">
@@ -405,6 +413,7 @@ h5 { font-size: .875rem; font-weight: 650; }
 }
 .round-heading { gap: var(--space-3); }
 .round-summary { margin-block: var(--space-3) var(--space-2); max-width: 70ch; font-size: 1rem; line-height: 1.6; }
+.completion-actor { color: var(--color-text-muted); font-size: .8125rem; }
 .round-members { margin: 0; gap: var(--space-1) var(--space-4); font-size: .8125rem; }
 .round-members div { display: flex; flex-wrap: wrap; gap: 0 var(--space-1); }
 .round-members dt { color: var(--color-text-muted); }
