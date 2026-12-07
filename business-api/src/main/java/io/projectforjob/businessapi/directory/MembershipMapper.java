@@ -33,10 +33,9 @@ interface MembershipMapper {
     List<AffectedProject> activeProjects(long workspaceId, long memberId);
 
     @Select("""
-            SELECT id, title, status, (assignee_member_id = #{memberId}) IS TRUE AS assignee,
-                   (reviewer_member_id = #{memberId}) IS TRUE AS reviewer
+            SELECT id, title, status, TRUE AS assignee, FALSE AS reviewer
             FROM task WHERE project_id = #{projectId} AND status IN ('DRAFT','READY','IN_PROGRESS','IN_REVIEW')
-                AND (assignee_member_id = #{memberId} OR reviewer_member_id = #{memberId})
+                AND assignee_member_id = #{memberId}
             ORDER BY id
             """)
     List<ResponsibilityRow> openResponsibilities(long projectId, long memberId);
@@ -45,7 +44,7 @@ interface MembershipMapper {
             SELECT EXISTS (
                 SELECT 1 FROM task WHERE project_id = #{projectId}
                   AND status IN ('DRAFT','READY','IN_PROGRESS','IN_REVIEW')
-                  AND (assignee_member_id = #{memberId} OR reviewer_member_id = #{memberId})
+                  AND assignee_member_id = #{memberId}
             )
             """)
     boolean hasOpenResponsibilities(long projectId, long memberId);

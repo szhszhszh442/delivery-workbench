@@ -973,6 +973,101 @@ class DirectoryFlowTests {
     }
 
     @Test
+    void legacyReviewerDoesNotBlockProjectOrWorkspaceRemoval() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount(); var reviewer = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var reviewerId = addProjectMember(owner, project.workspacePath(), project.projectPath(), reviewer, "CONTRIBUTOR");
+            var spaceMembers = data(owner.get(project.workspacePath() + "/members"), 200).get("items");
+            var reviewerSpaceId = spaceMembers.valueStream()
+                    .filter(member -> reviewer.login().equals(member.at("/user/loginName").asString())).findFirst().orElseThrow()
+                    .get("id").asString();
+            var active = startReviewTask(project, owner, executor);
+            var path = taskPath(project, active);
+            var assigned = data(owner.write("PUT", path + "/assignment", versionBody(taskVersion(active))
+                    .put("assigneeMemberId", project.executorId()).put("reviewerMemberId", reviewerId), key()), 200);
+            var pending = data(executor.post(path + "/submissions", submissionInput(taskVersion(assigned), "旧材料"), key()), 201);
+            var secondProject = data(owner.post(project.workspacePath() + "/projects",
+                    json.createObjectNode().put("name", "另一项目").put("goal", "旧职责移除"), key()), 201);
+            var secondPath = "/projects/" + secondProject.get("id").asString();
+            var secondReviewer = data(owner.post(secondPath + "/members", json.createObjectNode()
+                    .put("workspaceMemberId", reviewerSpaceId).put("role", "CONTRIBUTOR"), key()), 201).get("id").asString();
+            var secondTask = newReadyTask(owner, secondPath);
+            var secondTaskPath = secondPath + "/tasks/" + taskId(secondTask);
+            data(owner.write("PUT", secondTaskPath + "/assignment", versionBody(taskVersion(secondTask))
+                    .putNull("assigneeMemberId").put("reviewerMemberId", secondReviewer), key()), 200);
+
+            assertThat(data(owner.get(project.projectPath() + "/members/" + reviewerId + "/responsibilities"), 200)
+                    .get("items")).isEmpty();
+            assertThat(data(owner.get(secondPath + "/members/" + secondReviewer + "/responsibilities"), 200)
+                    .get("items")).isEmpty();
+            var removal = versionBody(1).put("reason", "离开项目").put("mode", "REQUIRE_CLEAR");
+            data(owner.post(project.projectPath() + "/members/" + reviewerId + "/remove", removal, key()), 200);
+            assertError(reviewer.get(project.projectPath()), 404, "NOT_FOUND");
+            var round = path + "/submissions/" + pending.at("/submission/id").asString();
+            var completed = data(executor.post(round + "/complete", versionBody(taskVersion(pending.get("task"))), key()), 200);
+            assertThat(completed.at("/submission/reviewerSnapshotMemberId").asString()).isEqualTo(reviewerId);
+            assertThat(completed.at("/submission/decision").isNull()).isTrue();
+            data(owner.post(project.workspacePath() + "/members/" + reviewerSpaceId + "/remove",
+                    versionBody(1).put("reason", "离开空间").put("mode", "REQUIRE_CLEAR"), key()), 200);
+            assertError(reviewer.get(secondPath), 404, "NOT_FOUND");
+            assertThat(data(owner.get(secondTaskPath), 200).get("reviewerMemberId").asString()).isEqualTo(secondReviewer);
+        }
+    }
+
+    @Test
+    void executionResponsibilitiesStillBlockRemovalUntilTransferred() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var task = startReviewTask(project, owner, executor);
+            var path = taskPath(project, task);
+            var memberPath = project.projectPath() + "/members/" + project.executorId();
+            var duties = data(owner.get(memberPath + "/responsibilities"), 200).get("items");
+            assertThat(duties).hasSize(1);
+            assertThat(duties.get(0).get("assignee").asBoolean()).isTrue();
+            assertThat(duties.get(0).get("reviewer").asBoolean()).isFalse();
+            var request = versionBody(1).put("reason", "离开项目").put("mode", "REQUIRE_CLEAR");
+            assertError(owner.post(memberPath + "/remove", request, key()), 422, "PRECONDITION_FAILED");
+            var executorSpaceId = data(owner.get(project.workspacePath() + "/members"), 200).get("items").valueStream()
+                    .filter(member -> executor.login().equals(member.at("/user/loginName").asString())).findFirst().orElseThrow()
+                    .get("id").asString();
+            var spaceMemberPath = project.workspacePath() + "/members/" + executorSpaceId + "/remove";
+            assertError(owner.post(spaceMemberPath, request, key()), 422, "PRECONDITION_FAILED");
+            var moved = data(owner.write("PUT", path + "/assignment", versionBody(taskVersion(task))
+                    .put("assigneeMemberId", project.ownerId()).putNull("reviewerMemberId").put("reason", "移交执行"), key()), 200);
+            assertThat(moved.get("assigneeMemberId").asString()).isEqualTo(project.ownerId());
+            assertThat(data(owner.get(memberPath + "/responsibilities"), 200).get("items")).isEmpty();
+            data(owner.post(memberPath + "/remove", request, key()), 200);
+            assertError(executor.get(path), 404, "NOT_FOUND");
+            data(owner.post(spaceMemberPath, request, key()), 200);
+        }
+    }
+
+    @Test
+    void reviewerRemovalAndLegacyCompletionCanRunConcurrently() throws Exception {
+        try (var owner = createAccount(); var executor = createAccount(); var reviewer = createAccount()) {
+            var project = reviewProject(owner, executor);
+            var reviewerId = addProjectMember(owner, project.workspacePath(), project.projectPath(), reviewer, "CONTRIBUTOR");
+            var active = startReviewTask(project, owner, executor);
+            var path = taskPath(project, active);
+            var assigned = data(owner.write("PUT", path + "/assignment", versionBody(taskVersion(active))
+                    .put("assigneeMemberId", project.executorId()).put("reviewerMemberId", reviewerId), key()), 200);
+            var pending = data(executor.post(path + "/submissions", submissionInput(taskVersion(assigned), "旧材料"), key()), 201);
+            var round = path + "/submissions/" + pending.at("/submission/id").asString();
+            var removal = owner.commandRequest("POST", project.projectPath() + "/members/" + reviewerId + "/remove",
+                    versionBody(1).put("reason", "离开项目").put("mode", "REQUIRE_CLEAR"), key());
+            var completion = executor.commandRequest("POST", round + "/complete",
+                    versionBody(taskVersion(pending.get("task"))), key());
+            var results = race(() -> owner.send(removal), () -> executor.send(completion));
+            assertThat(results.stream().map(Response::status).toList()).containsExactly(200, 200);
+            assertThat(data(executor.get(round), 200).get("reviewerSnapshotMemberId").asString()).isEqualTo(reviewerId);
+            assertThat(data(executor.get(path), 200).get("status").asString()).isEqualTo("DONE");
+            assertThat(countForProject("task_submission", project.projectId())).isEqualTo(1);
+            assertThat(countForProject("submission_decision", project.projectId())).isZero();
+            assertError(reviewer.get(path), 404, "NOT_FOUND");
+        }
+    }
+
+    @Test
     void downgradingAReviewerKeepsReadAccessAndAllowsAReplacementToFinish() throws Exception {
         try (var owner = createAccount(); var executor = createAccount(); var reviewer = createAccount()) {
             var project = reviewProject(owner, executor);

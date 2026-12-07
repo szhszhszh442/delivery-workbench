@@ -9,7 +9,7 @@ import { taskStatusNames, type TaskStatus } from '../api/tasks'
 
 interface Responsibilities {
   lastEffectiveOwner: boolean
-  items: { taskId: string; title: string; status: TaskStatus; assignee: boolean; reviewer: boolean }[]
+  items: { taskId: string; title: string; status: TaskStatus; assignee: boolean }[]
 }
 
 const props = defineProps<{
@@ -168,7 +168,6 @@ function remove() {
           <li v-for="task in duties.items" :key="task.taskId">
             {{ task.title }} · {{ taskStatusNames[task.status] }}
             <span v-if="task.assignee"> · 执行</span>
-            <span v-if="task.reviewer"> · 确认</span>
             <button type="button" @click="emit('focusTask', task.taskId)">打开任务</button>
           </li>
         </ul>
@@ -186,7 +185,7 @@ function remove() {
           <input v-model="roleReason" required maxlength="60000">
         </label>
         <p v-if="role === 'OBSERVER' && member.role !== 'OBSERVER' && duties?.items.length">
-          改为仅查看后，现有执行和确认职责会失效，需要项目管理员重新安排。
+          改为仅查看后，现有执行职责会失效，需要项目管理员重新安排。
         </p>
         <button :disabled="working || stale || role === member.role">保存角色</button>
       </form>

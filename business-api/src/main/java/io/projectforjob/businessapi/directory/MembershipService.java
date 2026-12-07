@@ -87,7 +87,7 @@ class MembershipService {
                         throw ApiFailure.lastOwnerRequired(Map.of("projectId", Long.toString(projectId)));
                     }
                     if (mode == RemovalMode.REQUIRE_CLEAR && memberships.hasOpenResponsibilities(projectId, memberId)) {
-                        throw ApiFailure.precondition("请先移交未完成的执行和确认职责",
+                        throw ApiFailure.precondition("请先移交未完成的执行职责",
                                 Map.of("reason", "OPEN_RESPONSIBILITIES", "memberId", Long.toString(memberId)));
                     }
                     checkUpdated(memberships.removeProjectMember(projectId, memberId, version));
